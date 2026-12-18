@@ -97,3 +97,62 @@
     return h ? (m ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;
   };
 })();
+
+/* お金：カテゴリと、投資・消費・浪費の推測 */
+(function () {
+  const LP = window.LP;
+  LP.KIND3 = [
+    { id: 'invest', name: '投資', short: '投', note: '将来の価値を生む' },
+    { id: 'consume', name: '消費', short: '消', note: '生活に必要' },
+    { id: 'waste', name: '浪費', short: '浪', note: 'なくてよかった' },
+  ];
+  LP.CATEGORIES = [
+    ['食費', /スーパー|マート|ライフ|成城石井|イオン|西友|肉|魚|八百|食品/],
+    ['外食', /レストラン|食堂|ラーメン|寿司|すし|焼肉|居酒屋|カフェ|コーヒー|スターバックス|STARBUCKS|ドトール|タリーズ|マクドナルド|McDonald|吉野家|松屋|ランチ|ディナー|Uber ?Eats|出前館/i],
+    ['会食・交際', /会食|接待|飲み会|手土産|贈|ギフト|お祝/],
+    ['自己投資', /書店|本|Kindle|Amazon.*Kindle|紀伊國屋|丸善|蔦屋|TSUTAYA|研修|セミナー|講座|英語|スクール|ATC|Audible|書籍/i],
+    ['健康', /ジム|GYM|フィットネス|ゴールド|エニタイム|ANYTIME|薬|ドラッグ|クリニック|病院|整体|サプリ/i],
+    ['移動', /JR|Suica|PASMO|タクシー|TAXI|GO|Uber(?! ?Eats)|地下鉄|メトロ|バス|ENEOS|出光|コスモ|駐車|パーキング|ETC|新幹線|ANA|JAL/i],
+    ['日用品', /コンビニ|セブン|ローソン|ファミリーマート|ファミマ|無印|ニトリ|ダイソー|ホームセンター|マツキヨ|ウエルシア|Amazon/i],
+    ['家族', /子供|こども|キッズ|ベビー|トイザらス|学校|塾|習い事|家族/],
+    ['通信・サブスク', /docomo|au|SoftBank|楽天モバイル|Apple\.com|iCloud|Netflix|Spotify|YouTube|Google|サブスク|月額/i],
+    ['住まい', /家賃|電気|ガス|水道|管理費|東京電力|東京ガス/],
+    ['趣味・装い', /時計|WATCH|ユナイテッドアローズ|ビームス|BEAMS|伊勢丹|三越|髙島屋|高島屋|阪急|ブランド|ゴルフ|映画|旅行|ホテル|HOTEL|旅館/i],
+    ['その他', null],
+  ];
+  LP.CATEGORY_NAMES = LP.CATEGORIES.map((c) => c[0]);
+  LP.guessCategory = (text) => {
+    const t = String(text || '');
+    for (const [name, re] of LP.CATEGORIES) if (re && re.test(t)) return name;
+    return 'その他';
+  };
+  // カテゴリから投資・消費・浪費の案を出す（本人が確定する）
+  LP.guessKind3 = (category, text) => {
+    const t = String(text || '');
+    if (/衝動|つい|ガチャ|課金|ゲーム|パチンコ|二次会/.test(t)) return 'waste';
+    if (['自己投資', '健康', '会食・交際'].includes(category)) return 'invest';
+    if (category === '外食' && /コンビニ|カフェ|コーヒー|スターバックス|ドトール|タリーズ/.test(t)) return 'waste';
+    return 'consume';
+  };
+  /** "¥1,200" "1200円" "-1,200.5" などを数にする */
+  LP.parseAmount = (v) => {
+    if (typeof v === 'number') return v;
+    const s = String(v || '').replace(/[,，\s¥￥円JPY]/gi, '').replace(/[０-９．－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const m = s.match(/-?\d+(\.\d+)?/);
+    return m ? Math.abs(parseFloat(m[0])) : 0;
+  };
+  LP.yen = (n) => '¥' + Math.round(n || 0).toLocaleString('ja-JP');
+  LP.man = (n) => {
+    // 円 → 「1億2,000万」「3,120万」
+    n = Math.round((n || 0) / 1e4);
+    const oku = Math.floor(n / 1e4), man = n % 1e4;
+    return oku ? `${oku.toLocaleString('ja-JP')}億${man ? man.toLocaleString('ja-JP') + '万' : ''}` : `${man.toLocaleString('ja-JP')}万`;
+  };
+  LP.ASSET_ITEMS = [
+    { id: 'cash', name: '現預金' },
+    { id: 'invest', name: '投資（株・投信など）' },
+    { id: 'ownStock', name: '自社株式の価値' },
+    { id: 'other', name: 'その他' },
+    { id: 'debt', name: '借入（マイナス）', minus: true },
+  ];
+})();

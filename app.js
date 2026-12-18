@@ -180,6 +180,8 @@ ${decl ? `<section class="decl">
   <p class="hint">タップで ○ → △ → × → 空 の順に変わります。</p>
 </section>
 
+${todayMoneySection()}
+
 <section class="rv" id="sReview">
   <h2>夜の振り返り<em>夜のプライムタイム15分</em></h2>
 
@@ -264,7 +266,7 @@ ${decl ? `<section class="decl">
   const WEEK_Q = [
     { id: 'good', q: '今週うまくいったこと・効果的だった行動' },
     { id: 'bad', q: 'うまくいかなかったことと、その原因' },
-    { id: 'waste', q: '浪費・時間のムダの見直し', hint: '支出の投資・消費・浪費はお金の機能（フェーズ3）でここに並べます' },
+    { id: 'waste', q: '浪費・時間のムダの見直し' },
     { id: 'nextGoal', q: '来週の目標' },
   ];
   const MONTH_Q = [
@@ -395,11 +397,223 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
 
 <section class="rv">
   <h2>${level === 'week' ? '週の振り返り' : '月の振り返り5問'}<em>${level === 'week' ? '日曜に10分' : '月末に20分'}</em></h2>
+  ${(() => { const W = expenses((e) => dates.includes(e.date) && e.kind3 === 'waste'); const all = expenses((e) => dates.includes(e.date));
+    return all.length ? `<p class="subh">この${word}の支出 ${LP.yen(sumAmt(all))}</p>${k3Bar(all)}${W.length ? `<p class="subh">浪費 ${W.length}件</p><ul class="exp">${W.map((e) => expRow(e, true)).join('')}</ul>` : ''}` : ''; })()}
   ${(level === 'week' ? WEEK_Q : MONTH_Q).map((q) => `<label for="rq-${q.id}">${q.q}${q.hint ? `<span>${q.hint}</span>` : ''}</label><textarea class="t" id="rq-${q.id}" data-rq="${level}:${key}:${q.id}">${esc(ans[q.id])}</textarea>`).join('')}
   <label for="rq-next">来${word}の最重点<span>来${word}の今日画面の上に出ます</span></label>
   <textarea class="t" id="rq-next" data-pf="${level}:${nextKey}">${esc(periodFocus(level, nextKey))}</textarea>
   <p class="hint">入力した内容は自動で保存されます。${R.updatedAt ? '最終更新 ' + new Date(R.updatedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</p>
 </section>`;
+  }
+
+  // ---------- お金 ----------
+  const expenses = (pred) => LP.all('expenses', pred).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
+  const k3 = (id) => LP.KIND3.find((k) => k.id === id) || LP.KIND3[1];
+  const sumAmt = (L) => L.reduce((s, e) => s + (+e.amount || 0), 0);
+  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', seed: '' };
+  const expRow = (e, showDate) => `
+    <li>
+      <button class="k3 ${e.kind3} ${e.kind3Confirmed ? '' : 'tent'}" data-act="cycleK3" data-id="${e.id}" aria-label="区分 ${k3(e.kind3).name}${e.kind3Confirmed ? '' : '（未確定）'}">${k3(e.kind3).short}</button>
+      <button class="tt" data-act="editExp" data-id="${e.id}">${esc(e.payee || '（内容なし）')}<small>${showDate ? +e.date.slice(5, 7) + '/' + +e.date.slice(8) + ' ' : ''}${e.time || ''} ${esc(e.category)}${SRC[e.source.kind] ? '・' + SRC[e.source.kind] : ''}${e.statementRef ? '・明細✓' : ''}</small></button>
+      <span class="amt n">${LP.yen(e.amount)}</span>
+    </li>`;
+  const k3Bar = (L) => {
+    const t = sumAmt(L) || 1;
+    return `<div class="k3bar">${LP.KIND3.map((k) => `<i class="${k.id}" style="width:${(sumAmt(L.filter((e) => e.kind3 === k.id)) / t) * 100}%"></i>`).join('')}</div>
+      <div class="k3leg n">${LP.KIND3.map((k) => { const v = sumAmt(L.filter((e) => e.kind3 === k.id)); return `<span><i class="${k.id}"></i>${k.name} ${LP.yen(v)}（${Math.round((v / t) * 100)}%）</span>`; }).join('')}</div>`;
+  };
+
+  function todayMoneySection() {
+    const L = expenses((e) => e.date === cur);
+    return `
+<section id="sMoney">
+  <h2>出費<em class="n">${LP.yen(sumAmt(L))}</em></h2>
+  ${L.length ? `<ul class="exp">${L.map((e) => expRow(e)).join('')}</ul>${k3Bar(L)}` : '<p class="empty">まだありません。</p>'}
+  <div class="add2">
+    <input id="xAmt" type="number" inputmode="numeric" placeholder="金額" aria-label="金額">
+    <input id="xTx" placeholder="内容（例：PayPay ランチ）" enterkeyhint="done" aria-label="内容">
+    <button data-act="addExp" aria-label="出費を追加">＋</button>
+  </div>
+  <p class="hint">投・消・浪をタップで切り替え。点線は推測なので、タップして確定します。${LP.setting('inboxUrl') ? `<button class="link" data-act="sync">受け箱から取り込む</button>` : ''}</p>
+</section>`;
+  }
+
+  let moneyMonth = LP.monthKey(LP.today());
+  function renderMoney() {
+    const mk = moneyMonth;
+    const L = expenses((e) => LP.monthKey(e.date) === mk);
+    const total = sumAmt(L);
+    const prevKey = (() => { const d = LP.parseYmd(mk + '-01'); d.setMonth(d.getMonth() - 1); return LP.monthKey(LP.ymd(d)); })();
+    const prevTotal = sumAmt(expenses((e) => LP.monthKey(e.date) === prevKey));
+    const tent = L.filter((e) => !e.kind3Confirmed);
+    const cats = LP.CATEGORY_NAMES.map((c) => [c, sumAmt(L.filter((e) => e.category === c))]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]);
+    const cmax = Math.max(1, ...cats.map((x) => x[1]));
+    const waste = L.filter((e) => e.kind3 === 'waste');
+    const A = LP.all('assets').sort((a, b) => b.id.localeCompare(a.id));
+    const latest = A[0];
+    const T = LP.setting('assetTargets') || {};
+    const tg = [['short', '短期'], ['mid', '中期'], ['long', '長期']].filter(([k]) => T[k] && T[k].amount);
+    const amax = Math.max(1, ...A.map((a) => a.total || 0));
+    const wage = LP.setting('hourlyValue');
+    view.innerHTML = `
+<header>
+  <div class="dnav">
+    <button class="ar" data-act="moMove" data-n="-1" aria-label="前の月">‹</button>
+    <h1 class="n" style="font-size:28px">${mk.slice(0, 4)}年${+mk.slice(5)}月のお金</h1>
+    <button class="ar" data-act="moMove" data-n="1" aria-label="次の月">›</button>
+  </div>
+  <div class="dsub n"><span>支出 ${LP.yen(total)}${prevTotal ? `・先月 ${LP.yen(prevTotal)}` : ''}</span></div>
+</header>
+
+<section>
+  <h2>投資・消費・浪費<em>${tent.length ? `未確定 ${tent.length}件` : 'すべて確定済み'}</em></h2>
+  ${L.length ? k3Bar(L) : '<p class="empty">この月の支出はまだありません。</p>'}
+  ${tent.length ? `<div class="row"><button class="btn" data-act="confirmAll">推測のまま${tent.length}件を確定する</button></div>` : ''}
+</section>
+
+${waste.length ? `<section>
+  <h2>浪費の見直し<em class="n">${LP.yen(sumAmt(waste))}${wage ? `・時給換算 ${(sumAmt(waste) / wage).toFixed(1)}時間` : ''}</em></h2>
+  <ul class="exp">${waste.map((e) => expRow(e, true)).join('')}</ul>
+</section>` : ''}
+
+${cats.length ? `<section>
+  <h2>カテゴリ別</h2>
+  ${cats.map(([c, v]) => `<div class="kv"><span>${c}</span><span class="n">${LP.yen(v)}</span></div><div class="bar"><i style="width:${(v / cmax) * 100}%"></i></div>`).join('')}
+</section>` : ''}
+
+<section>
+  <h2>資産<em>${latest ? `${+latest.id.slice(5)}月末の記録` : 'まだ記録がありません'}</em></h2>
+  ${latest ? `<p class="big n">${LP.man(latest.total)}<small>円</small></p>
+  ${LP.ASSET_ITEMS.filter((i) => latest.items[i.id]).map((i) => `<div class="kv"><span>${i.name}</span><span class="n">${i.minus ? '−' : ''}${LP.man(latest.items[i.id])}</span></div>`).join('')}` : ''}
+  ${tg.length && latest ? `<p class="subh">目標までの道のり</p>${tg.map(([k, n]) => `<div class="kv"><span>${n}：${esc(T[k].label || LP.man(T[k].amount))}</span><span class="n">${Math.min(100, Math.round((latest.total / T[k].amount) * 100))}%</span></div><div class="bar g"><i style="width:${Math.min(100, (latest.total / T[k].amount) * 100)}%"></i></div>`).join('')}` : ''}
+  <div class="row"><button class="btn pri" data-act="editAsset">${mk.slice(0, 4)}年${+mk.slice(5)}月末の資産を記録</button></div>
+  ${A.length > 1 ? `<p class="subh">推移</p>${A.slice(0, 12).map((a) => `<div class="kv"><span class="n">${a.id.replace('-', '/')}</span><span class="n">${LP.man(a.total)}</span></div><div class="bar g"><i style="width:${((a.total || 0) / amax) * 100}%"></i></div>`).join('')}` : ''}
+  <button class="link" data-act="editTargets">資産の目標と時給を設定</button>
+</section>
+
+<section>
+  <h2>この月の支出<em class="n">${L.length}件</em></h2>
+  ${L.length ? `<ul class="exp">${L.map((e) => expRow(e, true)).join('')}</ul>` : '<p class="empty">今日画面の「出費」から入力できます。</p>'}
+</section>
+
+<section>
+  <h2>カード明細を取り込む</h2>
+  <p class="hint" style="margin:0 0 8px">明細のスクショを読み取った行（日付,店名,金額）を貼り付けます。すでにある支出と同じ日（前後2日）・同じ金額のものは二重に数えず「明細✓」を付けます。</p>
+  <input class="fld" id="stCard" placeholder="カード名（例：アメックス）" value="${esc(LP.setting('lastStatementCard') || '')}">
+  <div style="height:6px"></div>
+  <textarea class="t" id="stRows" rows="4" placeholder="2027-01-05,スターバックス 渋谷,680&#10;2027-01-06,紀伊國屋書店,2420"></textarea>
+  <div class="row"><button class="btn pri" data-act="importStatement">取り込む</button></div>
+</section>`;
+  }
+
+  function openExpSheet(id) {
+    const e = LP.get('expenses', id);
+    $('sheetIn').innerHTML = `
+      <h3>出費を直す</h3>
+      <div class="two">
+        <div><label class="fl" for="eA">金額</label><input class="fld n" id="eA" type="number" inputmode="numeric" value="${e.amount}"></div>
+        <div><label class="fl" for="eD">日付</label><input class="fld n" id="eD" type="date" value="${e.date}"></div>
+      </div>
+      <label class="fl" for="eP">内容・店名</label><input class="fld" id="eP" value="${esc(e.payee)}">
+      <label class="fl" for="eC">カテゴリ</label>
+      <select class="fld" id="eC">${LP.CATEGORY_NAMES.map((c) => `<option ${c === e.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      <label class="fl">区分</label>
+      <div class="seg l" id="eK">${LP.KIND3.map((k) => `<button class="${k.id === e.kind3 ? 'on' : ''}" data-act="pickK3" data-v="${k.id}">${k.name}</button>`).join('')}</div>
+      <p class="hint">${LP.KIND3.map((k) => `${k.name}＝${k.note}`).join('・')}</p>
+      <label class="fl" for="eM">メモ</label><input class="fld" id="eM" value="${esc(e.memo || '')}">
+      ${e.card ? `<p class="hint">支払い：${esc(e.card)}</p>` : ''}
+      <div class="row"><button class="btn pri" data-act="saveExp" data-id="${e.id}">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
+      <div class="row"><button class="btn dan" data-act="delExp" data-id="${e.id}">削除</button></div>`;
+    $('sheetIn').dataset.k3 = e.kind3;
+    $('sheet').classList.add('open');
+  }
+
+  function openAssetSheet() {
+    const mk = moneyMonth;
+    const a = LP.get('assets', mk) || { items: {} };
+    const prev = LP.all('assets', (x) => x.id < mk).sort((x, y) => y.id.localeCompare(x.id))[0];
+    const v = (id) => (a.items[id] != null ? a.items[id] / 1e4 : prev && prev.items[id] != null ? prev.items[id] / 1e4 : '');
+    $('sheetIn').innerHTML = `
+      <h3>${mk.slice(0, 4)}年${+mk.slice(5)}月末の資産（万円）</h3>
+      ${prev && !LP.get('assets', mk) ? '<p class="hint">前回の記録を入れてあります。変わったところだけ直してください。</p>' : ''}
+      ${LP.ASSET_ITEMS.map((i) => `<label class="fl" for="as-${i.id}">${i.name}</label><input class="fld n" id="as-${i.id}" type="number" inputmode="decimal" value="${v(i.id)}" placeholder="0">`).join('')}
+      <div class="row"><button class="btn pri" data-act="saveAsset">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>`;
+    $('sheet').classList.add('open');
+  }
+
+  function openTargetSheet() {
+    const T = LP.setting('assetTargets') || {};
+    const row = (k, n) => `<label class="fl" for="tg-${k}">${n}の目標（万円）</label>
+      <div class="two"><input class="fld n" id="tg-${k}" type="number" inputmode="numeric" value="${T[k] && T[k].amount ? T[k].amount / 1e4 : ''}"><input class="fld" id="tl-${k}" placeholder="呼び名（例：1年以内に5,000万）" value="${esc((T[k] && T[k].label) || '')}"></div>`;
+    $('sheetIn').innerHTML = `
+      <h3>資産の目標と時給</h3>
+      ${row('short', '短期')}${row('mid', '中期')}${row('long', '長期')}
+      <label class="fl" for="tg-wage">自分の時給（円）<span class="hint">浪費を時間に換算するのに使います</span></label>
+      <input class="fld n" id="tg-wage" type="number" inputmode="numeric" value="${LP.setting('hourlyValue') || ''}">
+      <div class="row"><button class="btn pri" data-act="saveTargets">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>`;
+    $('sheet').classList.add('open');
+  }
+
+  function newExpense(f, source) {
+    const cat = f.category || LP.guessCategory(f.payee);
+    return LP.add('expenses', Object.assign({ category: cat, kind3: LP.guessKind3(cat, f.payee), kind3Confirmed: false, memo: '' }, f, { category: cat }), source);
+  }
+
+  // 受け箱（Googleスプレッドシート＋Apps Script）から、ウォレット決済を取り込む
+  let syncing = false;
+  async function syncInbox(manual) {
+    const url = LP.setting('inboxUrl'), token = LP.setting('inboxToken') || '';
+    if (!url) { if (manual) toast('設定で受け箱のURLを入れてください'); return 0; }
+    if (syncing) return 0;
+    syncing = true;
+    try {
+      const since = LP.setting('inboxSince') || '';
+      const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}&since=${encodeURIComponent(since)}`);
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || '受け箱が応答しません');
+      let n = 0, last = since;
+      (j.rows || []).forEach((row) => {
+        if (row.at > last) last = row.at;
+        if (LP.findBySource('expenses', null, row.id)) return;
+        const at = new Date(row.at);
+        newExpense({
+          date: LP.ymd(at), time: LP.toHHMM(at.getHours() * 60 + at.getMinutes()), amount: LP.parseAmount(row.amount),
+          payee: String(row.merchant || '').trim() || String(row.card || '').trim() || 'ウォレット決済', card: row.card || '', memo: row.note || '',
+        }, { kind: row.source || 'applepay', externalId: row.id });
+        n++;
+      });
+      LP.setSetting('inboxSince', last);
+      LP.setSetting('inboxSyncedAt', new Date().toISOString());
+      if (n) { render(); toast(`ウォレット決済を${n}件取り込みました`); } else if (manual) toast('新しい決済はありません');
+      return n;
+    } catch (e) {
+      if (manual) toast('取り込めませんでした：' + e.message);
+      return 0;
+    } finally { syncing = false; }
+  }
+
+  function importStatement() {
+    const card = $('stCard').value.trim() || 'カード';
+    LP.setSetting('lastStatementCard', card);
+    const lines = $('stRows').value.split(/\n/).map((l) => l.trim()).filter(Boolean);
+    let added = 0, matched = 0, skipped = 0, bad = 0;
+    lines.forEach((l) => {
+      const parts = l.split(/[,\t]/).map((x) => x.trim());
+      if (parts.length < 3) return bad++;
+      const date = parts[0].replace(/[/.]/g, '-').replace(/-(\d)(?!\d)/g, '-0$1');
+      const amount = LP.parseAmount(parts[parts.length - 1]);
+      const payee = parts.slice(1, -1).join(' ');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !amount) return bad++;
+      const ext = `${card}:${date}:${amount}:${payee}`;
+      if (LP.findBySource('expenses', 'statement', ext) || LP.all('expenses', (e) => e.statementRef === ext).length) return skipped++;
+      const near = (d) => Math.abs((LP.parseYmd(d) - LP.parseYmd(date)) / 864e5) <= 2;
+      const hit = LP.all('expenses', (e) => !e.statementRef && e.source.kind !== 'statement' && +e.amount === amount && near(e.date))[0];
+      if (hit) { LP.update('expenses', hit.id, { statementRef: ext, card: hit.card || card }); matched++; return; }
+      newExpense({ date, time: '', amount, payee, card }, { kind: 'statement', externalId: ext });
+      added++;
+    });
+    render();
+    toast(`追加${added}件・照合${matched}件${skipped ? `・取込済み${skipped}件` : ''}${bad ? `・読めない行${bad}件` : ''}`);
   }
 
   // ---------- 理念・目標 ----------
@@ -449,6 +663,14 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
   <select class="fld" data-in="dayStart">${[4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${LP.setting('dayStartHour') === h ? 'selected' : ''}>${h}時から</option>`).join('')}</select>
 </section>
 <section>
+  <h2>受け箱（ウォレット決済の自動取り込み）<em>${LP.setting('inboxSyncedAt') ? '前回 ' + new Date(LP.setting('inboxSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未設定'}</em></h2>
+  <label class="fl" for="inUrl">受け箱のURL（Apps ScriptのウェブアプリURL）</label>
+  <input class="fld" id="inUrl" data-in="inboxUrl" value="${esc(LP.setting('inboxUrl') || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
+  <label class="fl" for="inTok">合言葉</label>
+  <input class="fld" id="inTok" data-in="inboxToken" value="${esc(LP.setting('inboxToken') || '')}" autocapitalize="off" autocorrect="off">
+  <div class="row"><button class="btn" data-act="sync">いま取り込む</button></div>
+</section>
+<section>
   <h2>バックアップ<em>${lastBk ? '前回 ' + new Date(lastBk).toLocaleDateString('ja-JP') : 'まだ保存していません'}</em></h2>
   <p class="hint" style="margin:0 0 8px">データはこのiPhoneの中だけにあります。週1回「保存」して、ファイルアプリやiCloud Driveに置いてください。</p>
   <div class="row"><button class="btn pri" data-act="export">バックアップを保存</button></div>
@@ -457,14 +679,14 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
 </section>
 <section>
   <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
-  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['principles', '理念・ビジョン'], ['goals', '目標']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
 </section>
 <section>
   <h2>すべて消す</h2>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.2 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.3 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- 画面切り替え ----------
@@ -472,12 +694,13 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
     if (tab === 'goals') renderGoals();
     else if (tab === 'review') renderReview();
+    else if (tab === 'money') renderMoney();
     else if (tab === 'settings') renderSettings();
     else renderToday();
   }
   function route() {
     const h = location.hash.slice(1);
-    tab = ['today', 'review', 'goals', 'settings'].includes(h) ? h : 'today';
+    tab = ['today', 'review', 'money', 'goals', 'settings'].includes(h) ? h : 'today';
     render();
     window.scrollTo(0, 0);
   }
@@ -546,6 +769,48 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
       LP.add('todos', { date: LP.addDays(cur, 1), priority: 'A1', text: t, minutes: 0, done: false, fromReview: cur });
       toast('明日のToDoに入れました');
     },
+    // お金
+    addExp: () => {
+      const amount = LP.parseAmount($('xAmt').value), payee = $('xTx').value.trim();
+      if (!amount) return $('xAmt').focus();
+      const now = new Date();
+      newExpense({ date: cur, time: cur === LP.today() ? LP.toHHMM(now.getHours() * 60 + now.getMinutes()) : '', amount, payee });
+      render(); toast('出費を入れました');
+    },
+    cycleK3: (el) => {
+      const e = LP.get('expenses', el.dataset.id);
+      // 推測のものは1回目のタップで確定、確定済みは次の区分へ
+      if (!e.kind3Confirmed) LP.update('expenses', e.id, { kind3Confirmed: true });
+      else { const i = LP.KIND3.findIndex((k) => k.id === e.kind3); LP.update('expenses', e.id, { kind3: LP.KIND3[(i + 1) % 3].id }); }
+      render();
+    },
+    editExp: (el) => openExpSheet(el.dataset.id),
+    pickK3: (el) => { $('sheetIn').dataset.k3 = el.dataset.v; $('eK').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); },
+    saveExp: (el) => {
+      LP.update('expenses', el.dataset.id, { amount: LP.parseAmount($('eA').value), date: $('eD').value || cur, payee: $('eP').value.trim(), category: $('eC').value, kind3: $('sheetIn').dataset.k3, kind3Confirmed: true, memo: $('eM').value.trim() });
+      closeSheet(); render();
+    },
+    delExp: (el) => { LP.remove('expenses', el.dataset.id); closeSheet(); render(); toast('削除しました'); },
+    confirmAll: () => { expenses((e) => LP.monthKey(e.date) === moneyMonth && !e.kind3Confirmed).forEach((e) => LP.update('expenses', e.id, { kind3Confirmed: true })); render(); toast('確定しました'); },
+    moMove: (el) => { const d = LP.parseYmd(moneyMonth + '-01'); d.setMonth(d.getMonth() + +el.dataset.n); moneyMonth = LP.monthKey(LP.ymd(d)); render(); },
+    editAsset: () => openAssetSheet(),
+    saveAsset: () => {
+      const items = {};
+      let total = 0;
+      LP.ASSET_ITEMS.forEach((i) => { const v = parseFloat($('as-' + i.id).value); if (!isNaN(v)) { items[i.id] = Math.round(v * 1e4); total += (i.minus ? -1 : 1) * items[i.id]; } });
+      LP.upsert('assets', moneyMonth, { month: moneyMonth, items, total });
+      closeSheet(); render(); toast('資産を記録しました');
+    },
+    editTargets: () => openTargetSheet(),
+    saveTargets: () => {
+      const T = {};
+      ['short', 'mid', 'long'].forEach((k) => { const v = parseFloat($('tg-' + k).value); if (!isNaN(v)) T[k] = { amount: v * 1e4, label: $('tl-' + k).value.trim() }; });
+      LP.setSetting('assetTargets', T);
+      LP.setSetting('hourlyValue', parseFloat($('tg-wage').value) || null);
+      closeSheet(); render();
+    },
+    importStatement,
+    sync: () => syncInbox(true),
     // 週・月の振り返り
     rvLevel: (el) => { rvLevel = el.dataset.v; render(); },
     rvMove: (el) => {
@@ -608,6 +873,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
     else if (k === 'cause' || k === 'nextMove' || k === 'thanks') later(k, () => saveDay({ review: Object.assign({}, day().review, { [k]: el.value }) }));
     else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
+    else if (k === 'inboxUrl' || k === 'inboxToken') later(k, () => LP.setSetting(k, el.value.trim()));
     else if (el.dataset.pf) {
       const [level, period] = el.dataset.pf.split(':');
       later('pf' + el.dataset.pf, () => setPeriodFocus(level, period, el.value));
@@ -639,12 +905,14 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.id === 'nTx' && !ev.isComposing) act.addTodo();
+    if (ev.key === 'Enter' && ev.target.id === 'xTx' && !ev.isComposing) act.addExp();
     if (ev.key === 'Escape') closeSheet();
   });
 
   // 日付が変わったまま開きっぱなしでも、戻ってきたら今日に合わせる
   let lastToday = LP.today();
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncInbox(false);
     if (document.visibilityState === 'visible' && LP.today() !== lastToday) {
       if (cur === lastToday) cur = LP.today();
       lastToday = LP.today(); render();
@@ -656,6 +924,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
   LP.init().then(() => {
     ensureStandardHabits();
     route();
+    syncInbox(false);
   });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
