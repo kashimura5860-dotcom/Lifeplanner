@@ -1,0 +1,4 @@
+*-private*
+lifeplanner-initial-*.json
+lifeplanner-backup-*.json
+.DS_Store

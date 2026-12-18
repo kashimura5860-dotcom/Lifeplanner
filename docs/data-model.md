@@ -1,0 +1,64 @@
+# データ設計（v0.1）
+
+アプリの中身が変わっても、iPhoneアプリ（SwiftUI）に移っても、この形のまま持っていけることを目標にした設計です。
+
+## 1. 共通のルール
+
+すべての記録は次の項目を持ちます。
+
+| 項目 | 意味 |
+|---|---|
+| `id` | 記録の番号（ランダム、または決まった形） |
+| `createdAt` / `updatedAt` | 作った日時・最後に直した日時（ISO 8601） |
+| `source.kind` | 取込元：`manual`（手入力）/ `voice`（音声日報）/ `shortcut`（iPhoneショートカット）/ `sheet`（スプレッドシート）/ `healthkit` / `seed`（初期データ） |
+| `source.externalId` | 取込元での元データのID（同じものを二重に取り込まないため） |
+| `deleted` | 削除の印。実際には消さず印だけ付ける（同期・取り込みで復活させないため） |
+
+日付は `YYYY-MM-DD`（端末の現地時刻）、時刻は `HH:MM`（24:00 まで）。
+
+## 2. データの種類とつながり
+
+```
+理念・ビジョン (principles) ── 年版
+  └ 7分野 × 長期・中期・短期の目標 (goals) ── 年版
+      └ 年・月・週の計画 (plans)            ← フェーズ1の後半で画面を作る
+          └ 日の記録 (days)：最重点目標・夜の振り返り
+              ├ ToDo (todos)
+              ├ 予定と結果 (blocks)
+              └ 習慣の○△× (habitLogs) ← 習慣の定義 (habits)
+お金 (expenses)・健康 (health)・学びメモ (learnings) も日付と分野を持つ
+```
+
+下の記録は `areaId`（7分野）と、必要に応じて `goalId` / `planId` で上につながります。
+
+| ストア | id | 主な項目 |
+|---|---|---|
+| settings | 設定名 | `value`（weekStart=1 月曜、dayStartHour、edition、birthYear、lastBackupAt） |
+| principles | `年版:種類` 例 `2027:purpose` | `edition`, `kind`（motto/purpose/vision/declaration/value_*）, `text` |
+| goals | `年版:分野:期間` 例 `2027:wealth:short` | `edition`, `areaId`, `horizon`（short/mid/long）, `text`（後で `metric`, `target`, `due` を足す） |
+| plans | ランダム | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/theme/event）, `areaId`, `goalId`, `text` |
+| days | 日付 | `focus{text, areaId, goalId}`, `declRead{am, pm}`, `review{score, cause, nextMove, heart{gratitude,sunao,seijitsu,ai}, thanks}`, `voiceNote` |
+| todos | ランダム | `date`, `priority`（A1〜C3）, `text`, `minutes`, `done`, `doneAt`, `areaId`, `carriedFrom`, `fromReview` |
+| blocks | ランダム | `date`, `lane`（plan/result）, `start`, `end`, `title`, `areaId`, `isFocus`, `planId`（結果が対応する予定） |
+| habits | `std-1`〜 / `my-1`〜 | `name`, `group`（custom/standard）, `areaId`, `order`, `active` |
+| habitLogs | `日付:習慣id` | `date`, `habitId`, `mark`（0空 1○ 2△ 3×） |
+| expenses | ランダム | `date`, `amount`, `payee`, `category`, `kind3`（invest/consume/waste）, `kind3Confirmed`, `source`（Amex→シートの行ID） |
+| health | ランダム | `date`, `metric`（weight/bodyFat/steps/sleep/workout/wake）, `value`, `unit`, `source` |
+| learnings | ランダム | `date`, `title`, `origin`（研修名・書名など）, `body`, `summary`, `actions`, `areaIds`, `tags` |
+
+## 3. 時間の単位
+
+- 日：`YYYY-MM-DD`。夜0時をまたいでも、その日の振り返りはその日の記録に入れる。
+- 週：**月曜はじまり**（本人決定 2026/12/18）。週のIDはその週の初日の日付。設定で日曜に変えられる。
+- 月：`YYYY-MM`、年：`YYYY`。
+
+## 4. 理念・目標の版
+
+理念・ビジョン・7分野の目標は「年版」（`edition`、例 `2027`）で持つ。新しい年版は前の版を写して作り、古い版は残す。日々の記録は版を持たず、日付からその年の版をたどる。
+
+## 5. 保存・バックアップ・移行
+
+- 保存先は端末内の IndexedDB（使えないときは localStorage）。サーバーには送らない。
+- 「設定」→「バックアップを保存」で全データを1つのJSONにして書き出す。読み込みは同じidなら新しい方を残す（初期データの取り込みも同じ仕組み）。
+- iPhoneアプリ化やサーバー同期のときは `db.js` だけを差し替え、このJSONをそのまま取り込む。
+- 個人の中身（理念・目標など）はコードに含めない。初期データJSONとして別に持ち、アプリから読み込む。

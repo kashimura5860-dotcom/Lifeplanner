@@ -1,0 +1,493 @@
+/* 画面（今日・理念と目標・設定） */
+(function () {
+  const LP = window.LP;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const view = $('view');
+
+  let cur = LP.today(); // 表示中の日
+  let tab = 'today';
+
+  const toast = (m) => {
+    const t = $('toast');
+    t.textContent = m;
+    t.classList.add('show');
+    clearTimeout(t._h);
+    t._h = setTimeout(() => t.classList.remove('show'), 1600);
+  };
+
+  // ---------- データの取り出し ----------
+  const edition = () => LP.setting('edition');
+  const principle = (kind, ed = edition()) => (LP.get('principles', `${ed}:${kind}`) || {}).text || '';
+  const goalText = (areaId, hz, ed = edition()) => (LP.get('goals', `${ed}:${areaId}:${hz}`) || {}).text || '';
+  const day = (d = cur) => LP.get('days', d) || { id: d, date: d, focus: {}, review: { heart: {} }, declRead: {} };
+  const saveDay = (patch, d = cur) => {
+    const base = day(d);
+    LP.upsert('days', d, Object.assign({ date: d, focus: base.focus, review: base.review, declRead: base.declRead }, patch));
+  };
+  const todos = (d = cur) =>
+    LP.all('todos', (t) => t.date === d).sort((a, b) => (a.priority || 'Z').localeCompare(b.priority || 'Z') || a.createdAt.localeCompare(b.createdAt));
+  const blocks = (lane, d = cur) => LP.all('blocks', (b) => b.date === d && b.lane === lane).sort((a, b) => a.start.localeCompare(b.start));
+  const habits = () => LP.all('habits', (h) => h.active !== false).sort((a, b) => (a.group === b.group ? a.order - b.order : a.group === 'custom' ? -1 : 1));
+  const habitMark = (hid, d = cur) => (LP.get('habitLogs', `${d}:${hid}`) || {}).mark || 0;
+
+  function ensureStandardHabits() {
+    if (LP.all('habits', (h) => h.group === 'standard').length) return;
+    LP.STANDARD_HABITS.forEach(([name, areaId], i) => LP.upsert('habits', `std-${i + 1}`, { name, areaId, group: 'standard', order: i, active: true }));
+  }
+
+  // ---------- ずれ（予定と結果の差）を自動で出す ----------
+  function computeGaps(d = cur) {
+    const plans = blocks('plan', d), results = blocks('result', d);
+    const nowMin = d === LP.today() ? new Date().getHours() * 60 + new Date().getMinutes() : d < LP.today() ? 24 * 60 : -1;
+    const ov = (a, b) => Math.min(LP.toMin(a.end), LP.toMin(b.end)) - Math.max(LP.toMin(a.start), LP.toMin(b.start));
+    const out = [];
+    plans.forEach((p) => {
+      if (LP.toMin(p.end) > nowMin) return; // まだ終わっていない予定は見ない
+      const rs = results.filter((r) => r.planId === p.id || ov(p, r) > 0);
+      if (!rs.length) return out.push({ kind: 'miss', tag: '未実施', text: `${p.start} ${p.title}` });
+      const rs0 = rs[0], rs1 = rs[rs.length - 1];
+      const ds = LP.toMin(rs0.start) - LP.toMin(p.start), de = LP.toMin(rs1.end) - LP.toMin(p.end);
+      if (Math.abs(ds) >= 15 || Math.abs(de) >= 15)
+        out.push({ kind: 'shift', tag: 'ずれ', text: `${p.title}：予定 ${p.start}-${p.end} → 実際 ${rs0.start}-${rs1.end}` });
+    });
+    results.forEach((r) => {
+      if (r.planId || plans.some((p) => ov(p, r) > 0)) return;
+      out.push({ kind: 'extra', tag: '予定外', text: `${r.start} ${r.title}（${LP.fmtDur(LP.toMin(r.end) - LP.toMin(r.start))}）` });
+    });
+    return out;
+  }
+
+  // 空き時間＝今から（または起床から）0時までで、予定が入っていない時間
+  function freeMinutes(d = cur) {
+    const startH = LP.setting('dayStartHour');
+    let from = startH * 60;
+    if (d === LP.today()) from = Math.max(from, new Date().getHours() * 60 + new Date().getMinutes());
+    else if (d < LP.today()) return 0;
+    const to = 24 * 60;
+    const busy = new Array(to).fill(false);
+    blocks('plan', d).forEach((b) => { for (let m = LP.toMin(b.start); m < LP.toMin(b.end); m++) busy[m] = true; });
+    let n = 0;
+    for (let m = from; m < to; m++) if (!busy[m]) n++;
+    return n;
+  }
+
+  // ---------- 今日 ----------
+  function renderToday() {
+    const D = day();
+    const dt = LP.parseYmd(cur);
+    const isToday = cur === LP.today();
+    const age = dt.getFullYear() - LP.setting('birthYear');
+    const motto = principle('motto'), purpose = principle('purpose'), decl = principle('declaration');
+    const T = todos();
+    const done = T.filter((t) => t.done).length;
+    const todoMin = T.filter((t) => !t.done).reduce((s, t) => s + (+t.minutes || 0), 0);
+    const free = freeMinutes();
+    const H0 = LP.setting('dayStartHour'), H1 = 24;
+    const rv = D.review || {};
+    const heart = rv.heart || {};
+    const gaps = computeGaps();
+    const undone = T.filter((t) => !t.done);
+    const HB = habits();
+    const marks = HB.map((h) => habitMark(h.id));
+    const lastBk = LP.setting('lastBackupAt');
+    const needBk = LP.counts().days > 3 && (!lastBk || Date.now() - new Date(lastBk) > 7 * 864e5);
+    const empty = !purpose && !decl;
+
+    const pos = (b) => {
+      const a = LP.toMin(b.start) / 60, e = LP.toMin(b.end) / 60;
+      return `top:calc(${a - H0} * var(--h) + 1px);height:calc(${Math.max(e - a, 0.25)} * var(--h) - 2px)`;
+    };
+    const blk = (b, cls) =>
+      `<button class="blk ${cls}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b>${b.start}–${b.end}</button>`;
+
+    view.innerHTML = `
+<header>
+  ${motto || purpose ? `<div class="creed"><b>${esc(motto)}</b><span>${esc(purpose)}</span></div>` : ''}
+  <div class="dnav">
+    <button class="ar" data-act="day" data-n="-1" aria-label="前の日">‹</button>
+    <h1 class="n">${dt.getMonth() + 1}月${dt.getDate()}日<small>（${LP.WD[dt.getDay()]}）</small></h1>
+    <button class="ar" data-act="day" data-n="1" aria-label="次の日">›</button>
+  </div>
+  <div class="dsub n"><span>${dt.getFullYear()}年・${age}歳</span>${isToday ? '' : '<button data-act="goToday">今日へ戻る</button>'}</div>
+  <div class="seg"><button data-act="jump" data-to="sFocus">朝の1分</button><button data-act="jump" data-to="sReview">夜の1分</button></div>
+</header>
+${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「理念・目標」で入力してください。</div>` : ''}
+${needBk ? `<div class="banner">最後のバックアップから1週間以上たっています。「設定」→「バックアップを保存」をおすすめします。</div>` : ''}
+
+<section class="focus" id="sFocus">
+  <h2>今日の最重点目標<em>何を・どこまで</em></h2>
+  <textarea rows="2" data-in="focus" placeholder="今日いちばん大事なことを1つ">${esc((D.focus || {}).text)}</textarea>
+  <select data-in="focusArea" aria-label="分野">
+    <option value="">分野を選ぶ</option>
+    ${LP.AREAS.map((a) => `<option value="${a.id}" ${(D.focus || {}).areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}
+  </select>
+</section>
+
+${decl ? `<section class="decl">
+  <h2>自己宣言文<em>朝晩2回読む</em></h2>
+  <p class="short" id="declTx">${esc(decl)}</p>
+  <button class="link" data-act="declMore">全文を読む</button>
+  <div class="row">
+    <button class="btn ${D.declRead && D.declRead.am ? 'on' : ''}" data-act="read" data-k="am">${D.declRead && D.declRead.am ? '✓ ' : ''}朝に読んだ</button>
+    <button class="btn ${D.declRead && D.declRead.pm ? 'on' : ''}" data-act="read" data-k="pm">${D.declRead && D.declRead.pm ? '✓ ' : ''}夜に読んだ</button>
+  </div>
+</section>` : ''}
+
+<section>
+  <h2>ToDo<em>${done}/${T.length} 完了</em></h2>
+  ${T.length ? `<ul class="todo">${T.map((t) => `
+    <li class="${t.done ? 'done' : ''}">
+      <button class="ck" data-act="toggleTodo" data-id="${t.id}" aria-label="${esc(t.text)}を${t.done ? '未完了に戻す' : '完了にする'}"></button>
+      <button class="pr ${String(t.priority).startsWith('A') ? 'A' : ''}" data-act="cyclePri" data-id="${t.id}" aria-label="優先順位 ${esc(t.priority)}">${esc(t.priority)}</button>
+      <button class="tt" data-act="editTodo" data-id="${t.id}">${esc(t.text)}</button>
+      <span class="tm n">${t.minutes ? t.minutes + '分' : ''}</span>
+    </li>`).join('')}</ul>` : '<p class="empty">まだありません。下から追加します。</p>'}
+  <div class="add">
+    <select id="nPr" aria-label="優先順位">${LP.PRIORITIES.map((p) => `<option>${p}</option>`).join('')}</select>
+    <input id="nTx" placeholder="やること" enterkeyhint="done" aria-label="やること">
+    <input id="nMin" type="number" inputmode="numeric" placeholder="分" min="5" step="5" aria-label="所要時間（分）">
+    <button data-act="addTodo" aria-label="追加">＋</button>
+  </div>
+  <div class="sum n"><span>ToDo残り ${LP.fmtDur(todoMin)}</span><span>予定の入っていない時間 ${LP.fmtDur(free)}</span></div>
+</section>
+
+<section id="sTl">
+  <h2>予定と結果<em>空いている所をタップで追加</em></h2>
+  <div class="tl">
+    <span></span><span class="hd">予定</span><span class="hd">結果</span>
+    <div class="hrs" style="height:calc(${H1 - H0} * var(--h))">${Array.from({ length: H1 - H0 + 1 }, (_, i) => `<div class="n" style="top:calc(${i} * var(--h))">${H0 + i}</div>`).join('')}</div>
+    <div class="col" data-lane="plan" style="height:calc(${H1 - H0} * var(--h))">${blocks('plan').map((b) => blk(b, 'p' + (b.isFocus ? ' k' : ''))).join('')}</div>
+    <div class="col" data-lane="result" style="height:calc(${H1 - H0} * var(--h))">${blocks('result').map((b) => blk(b, 'r')).join('')}</div>
+    ${isToday ? (() => { const hh = new Date().getHours() + new Date().getMinutes() / 60; return hh >= H0 ? `<div class="now" style="top:calc(${hh - H0} * var(--h) + 27px)"></div>` : ''; })() : ''}
+  </div>
+</section>
+
+<section>
+  <h2>黄金の習慣<em class="n">○${marks.filter((m) => m === 1).length} △${marks.filter((m) => m === 2).length} ×${marks.filter((m) => m === 3).length}</em></h2>
+  ${HB.some((h) => h.group === 'custom') ? `<p class="subh">自分の理想の習慣</p><div class="hb">${HB.filter((h) => h.group === 'custom').map(habitBtn).join('')}</div>` : ''}
+  <p class="subh">定型12項目</p>
+  <div class="hb">${HB.filter((h) => h.group === 'standard').map(habitBtn).join('')}</div>
+  <p class="hint">タップで ○ → △ → × → 空 の順に変わります。</p>
+</section>
+
+<section class="rv" id="sReview">
+  <h2>夜の振り返り<em>2分で終える</em></h2>
+
+  <label>1. 数字<span>${(D.focus || {}).text ? `「${esc(D.focus.text)}」は何割できた？` : '今日の最重点目標は何割できた？'}</span></label>
+  <div class="score">${Array.from({ length: 10 }, (_, i) => `<button class="n ${i + 1 === rv.score ? 'on' : i + 1 < (rv.score || 0) ? 'in' : ''}" data-act="score" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>
+
+  <label>2. ずれ<span>予定と結果の差（自動）。原因と、明日すぐ打つ一手だけ書く</span></label>
+  ${gaps.length || undone.length ? `<ul class="gaps">
+    ${gaps.map((g) => `<li><span class="tag ${g.kind}">${g.tag}</span><span>${esc(g.text)}</span></li>`).join('')}
+    ${undone.map((t) => `<li><span class="tag miss">未完了</span><span>${esc(t.priority)} ${esc(t.text)}</span><button class="link x" data-act="carry" data-id="${t.id}">明日へ</button></li>`).join('')}
+  </ul>${undone.length ? '<p class="hint">終わらなかったら：本当に必要？ 明日でもいい？ 誰かに頼める？</p>' : ''}` : '<p class="empty">いまのところ、ずれはありません。</p>'}
+  <textarea class="t" data-in="cause" placeholder="ずれの原因">${esc(rv.cause)}</textarea>
+  <div style="height:6px"></div>
+  <textarea class="t" data-in="nextMove" placeholder="明日すぐ打つ一手">${esc(rv.nextMove)}</textarea>
+  <button class="link" data-act="moveToTomorrow">＋ 明日の一手を明日のToDo（A1）に入れる</button>
+
+  <label>3. 心<span>理念に沿って今日を過ごせたか</span></label>
+  <div class="hb one">${LP.HEART.map((h) => {
+    const v = heart[h.id] || 0;
+    return `<button class="s${v}" data-act="heart" data-k="${h.id}"><span class="m">${LP.MARKS[v]}</span><span><b>${h.name}</b><small>${h.q}</small></span></button>`;
+  }).join('')}</div>
+
+  <label>4. 感謝<span>今日感謝したことを1つ</span></label>
+  <textarea class="t" data-in="thanks" placeholder="例：〇〇さんが手伝ってくれた">${esc(rv.thanks)}</textarea>
+
+  <label>音声日報のメモ<span>iPhoneのキーボードのマイクで話して入力。AIによる振り分けはフェーズ4で付けます</span></label>
+  <textarea class="t" data-in="voice" placeholder="今日あったことを自由に">${esc(D.voiceNote)}</textarea>
+</section>`;
+
+    function habitBtn(h) {
+      const v = habitMark(h.id);
+      return `<button class="s${v}" data-act="habit" data-id="${h.id}"><span class="m">${LP.MARKS[v]}</span>${esc(h.name)}</button>`;
+    }
+  }
+
+  // ---------- 予定・結果の入力シート ----------
+  function openBlockSheet(opts) {
+    // opts: {id} 既存 / {lane, start} 新規
+    const b = opts.id ? LP.get('blocks', opts.id) : null;
+    const lane = b ? b.lane : opts.lane;
+    const start = b ? b.start : opts.start;
+    const end = b ? b.end : LP.toHHMM(LP.toMin(start) + 60);
+    const plan = lane === 'plan';
+    $('sheetIn').innerHTML = `
+      <h3>${plan ? '予定' : '結果'}${b ? 'を直す' : 'を追加'}</h3>
+      <label class="fl" for="bT">内容</label>
+      <input class="fld" id="bT" value="${esc(b ? b.title : '')}" placeholder="${plan ? '例：営業会議' : '例：会議（30分延長）'}">
+      <div class="two">
+        <div><label class="fl" for="bS">開始</label><input class="fld n" id="bS" type="time" step="300" value="${start}"></div>
+        <div><label class="fl" for="bE">終了</label><input class="fld n" id="bE" type="time" step="300" value="${end}"></div>
+      </div>
+      <label class="fl" for="bA">分野</label>
+      <select class="fld" id="bA"><option value="">なし</option>${LP.AREAS.map((a) => `<option value="${a.id}" ${b && b.areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select>
+      ${plan ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="bK" ${b && b.isFocus ? 'checked' : ''}> 最重点目標の時間</label>` : ''}
+      <div class="row"><button class="btn pri" data-act="saveBlock">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
+      ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>` : ''}
+      ${b ? `<div class="row"><button class="btn dan" data-act="delBlock" data-id="${b.id}">削除</button></div>` : ''}`;
+    $('sheetIn').dataset.id = b ? b.id : '';
+    $('sheetIn').dataset.lane = lane;
+    $('sheet').classList.add('open');
+    if (!b) setTimeout(() => $('bT').focus(), 50);
+  }
+
+  function openTodoSheet(id) {
+    const t = LP.get('todos', id);
+    $('sheetIn').innerHTML = `
+      <h3>ToDoを直す</h3>
+      <label class="fl" for="tT">やること</label><input class="fld" id="tT" value="${esc(t.text)}">
+      <div class="two">
+        <div><label class="fl" for="tP">優先順位</label><select class="fld" id="tP">${LP.PRIORITIES.map((p) => `<option ${p === t.priority ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div><label class="fl" for="tM">所要（分）</label><input class="fld n" id="tM" type="number" inputmode="numeric" value="${t.minutes || ''}"></div>
+      </div>
+      <label class="fl" for="tA">分野</label>
+      <select class="fld" id="tA"><option value="">なし</option>${LP.AREAS.map((a) => `<option value="${a.id}" ${t.areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select>
+      <div class="row"><button class="btn pri" data-act="saveTodo" data-id="${t.id}">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
+      <div class="row"><button class="btn" data-act="carry" data-id="${t.id}">明日へ回す</button><button class="btn dan" data-act="delTodo" data-id="${t.id}">削除</button></div>`;
+    $('sheet').classList.add('open');
+  }
+  const closeSheet = () => $('sheet').classList.remove('open');
+
+  // ---------- 理念・目標 ----------
+  function editions() {
+    const s = new Set([edition()]);
+    LP.all('principles').forEach((p) => s.add(p.edition));
+    LP.all('goals').forEach((g) => s.add(g.edition));
+    return [...s].sort().reverse();
+  }
+
+  function renderGoals() {
+    const ed = edition();
+    const eds = editions();
+    view.innerHTML = `
+<header><div class="dnav"><h1>理念・目標</h1></div>
+  <div class="seg">${eds.map((e) => `<button class="${e === ed ? 'on' : ''}" data-act="edition" data-v="${e}">${e}年版</button>`).join('')}</div>
+</header>
+<section>
+  <h2>理念・ビジョン<em>${ed}年版</em></h2>
+  ${LP.PRINCIPLE_KINDS.map((k) => `<label class="fl" for="p-${k.id}">${k.name}</label><textarea class="t" id="p-${k.id}" rows="${k.rows}" data-pin="${k.id}">${esc(principle(k.id, ed))}</textarea>`).join('')}
+</section>
+<section>
+  <h2>7分野の目標<em>短期1年・中期1〜5年・長期5年以上</em></h2>
+  ${LP.AREAS.map((a) => `<div class="area"><h3>${a.name}<span>${a.need}</span></h3>
+    ${LP.HORIZONS.map((h) => `<label class="fl" for="g-${a.id}-${h.id}">${h.name}</label><textarea class="t" id="g-${a.id}-${h.id}" rows="2" data-gin="${a.id}:${h.id}">${esc(goalText(a.id, h.id, ed))}</textarea>`).join('')}
+  </div>`).join('')}
+</section>
+<section>
+  <h2>新しい年版を作る</h2>
+  <p class="hint" style="margin:0 0 8px">いまの${ed}年版を写して、次の年の版を作ります。古い版はそのまま残ります。</p>
+  <div class="row"><input class="fld n" id="newEd" inputmode="numeric" value="${+ed + 1}" style="flex:1"><button class="btn pri" data-act="newEdition">作る</button></div>
+</section>
+<p class="hint" style="text-align:center;margin-top:16px">入力した内容は自動で保存されます。</p>`;
+  }
+
+  // ---------- 設定 ----------
+  function renderSettings() {
+    const c = LP.counts();
+    const ws = LP.setting('weekStart');
+    const lastBk = LP.setting('lastBackupAt');
+    view.innerHTML = `
+<header><div class="dnav"><h1>設定</h1></div></header>
+<section>
+  <h2>週の始まり</h2>
+  <div class="seg l"><button class="${ws === 1 ? 'on' : ''}" data-act="weekStart" data-v="1">月曜</button><button class="${ws === 0 ? 'on' : ''}" data-act="weekStart" data-v="0">日曜</button></div>
+  <h2 style="margin-top:16px">タイムラインの開始</h2>
+  <select class="fld" data-in="dayStart">${[4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${LP.setting('dayStartHour') === h ? 'selected' : ''}>${h}時から</option>`).join('')}</select>
+</section>
+<section>
+  <h2>バックアップ<em>${lastBk ? '前回 ' + new Date(lastBk).toLocaleDateString('ja-JP') : 'まだ保存していません'}</em></h2>
+  <p class="hint" style="margin:0 0 8px">データはこのiPhoneの中だけにあります。週1回「保存」して、ファイルアプリやiCloud Driveに置いてください。</p>
+  <div class="row"><button class="btn pri" data-act="export">バックアップを保存</button></div>
+  <div class="row"><button class="btn" data-act="pickImport">バックアップ・初期データを読み込む</button></div>
+  <input type="file" id="fileIn" accept="application/json,.json" hidden>
+</section>
+<section>
+  <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['principles', '理念・ビジョン'], ['goals', '目標']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
+</section>
+<section>
+  <h2>すべて消す</h2>
+  <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
+  <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
+</section>
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.1 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+  }
+
+  // ---------- 画面切り替え ----------
+  function render() {
+    document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
+    if (tab === 'goals') renderGoals();
+    else if (tab === 'settings') renderSettings();
+    else renderToday();
+  }
+  function route() {
+    const h = location.hash.slice(1);
+    tab = ['today', 'goals', 'settings'].includes(h) ? h : 'today';
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- 操作 ----------
+  const act = {
+    day: (el) => { cur = LP.addDays(cur, +el.dataset.n); render(); },
+    goToday: () => { cur = LP.today(); render(); },
+    jump: (el) => $(el.dataset.to).scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    declMore: (el) => { const p = $('declTx'); p.classList.toggle('short'); el.textContent = p.classList.contains('short') ? '全文を読む' : '閉じる'; },
+    read: (el) => { const r = Object.assign({}, day().declRead); r[el.dataset.k] = !r[el.dataset.k]; saveDay({ declRead: r }); render(); },
+    addTodo: () => {
+      const text = $('nTx').value.trim();
+      if (!text) return $('nTx').focus();
+      LP.add('todos', { date: cur, priority: $('nPr').value, text, minutes: Math.max(0, +$('nMin').value || 0), done: false, areaId: (day().focus || {}).areaId || null });
+      render();
+      $('nTx').focus();
+    },
+    toggleTodo: (el) => { const t = LP.get('todos', el.dataset.id); LP.update('todos', t.id, { done: !t.done, doneAt: !t.done ? new Date().toISOString() : null }); render(); },
+    cyclePri: (el) => { const t = LP.get('todos', el.dataset.id); const i = LP.PRIORITIES.indexOf(t.priority); LP.update('todos', t.id, { priority: LP.PRIORITIES[(i + 1) % LP.PRIORITIES.length] }); render(); },
+    editTodo: (el) => openTodoSheet(el.dataset.id),
+    saveTodo: (el) => {
+      LP.update('todos', el.dataset.id, { text: $('tT').value.trim() || '（無題）', priority: $('tP').value, minutes: +$('tM').value || 0, areaId: $('tA').value || null });
+      closeSheet(); render();
+    },
+    delTodo: (el) => { LP.remove('todos', el.dataset.id); closeSheet(); render(); toast('削除しました'); },
+    carry: (el) => {
+      const t = LP.get('todos', el.dataset.id);
+      LP.add('todos', { date: LP.addDays(t.date, 1), priority: t.priority, text: t.text, minutes: t.minutes, done: false, areaId: t.areaId, carriedFrom: t.id });
+      LP.update('todos', t.id, { carriedTo: LP.addDays(t.date, 1) });
+      LP.remove('todos', t.id);
+      closeSheet(); render(); toast('明日のToDoに回しました');
+    },
+    editBlock: (el, ev) => { ev.stopPropagation(); openBlockSheet({ id: el.dataset.id }); },
+    saveBlock: () => {
+      const s = $('sheetIn');
+      const title = $('bT').value.trim();
+      if (!title) return $('bT').focus();
+      let st = $('bS').value, en = $('bE').value;
+      if (!st || !en) return toast('時刻を入れてください');
+      if (en === '00:00') en = '24:00';
+      if (LP.toMin(en) <= LP.toMin(st)) return toast('終了は開始より後にしてください');
+      const f = { title, start: st, end: en, areaId: $('bA').value || null };
+      if ($('bK')) f.isFocus = $('bK').checked;
+      if (s.dataset.id) LP.update('blocks', s.dataset.id, f);
+      else LP.add('blocks', Object.assign({ date: cur, lane: s.dataset.lane }, f));
+      closeSheet(); render();
+    },
+    asPlanned: (el) => {
+      const p = LP.get('blocks', el.dataset.id);
+      LP.add('blocks', { date: p.date, lane: 'result', title: p.title, start: p.start, end: p.end, areaId: p.areaId, planId: p.id });
+      closeSheet(); render(); toast('結果に入れました');
+    },
+    delBlock: (el) => { LP.remove('blocks', el.dataset.id); closeSheet(); render(); toast('削除しました'); },
+    closeSheet,
+    habit: (el) => {
+      const id = el.dataset.id, v = (habitMark(id) + 1) % 4;
+      LP.upsert('habitLogs', `${cur}:${id}`, { date: cur, habitId: id, mark: v });
+      render();
+    },
+    score: (el) => { const rv = Object.assign({}, day().review); rv.score = rv.score === +el.dataset.v ? null : +el.dataset.v; saveDay({ review: rv }); render(); },
+    heart: (el) => { const rv = Object.assign({ heart: {} }, day().review); rv.heart = Object.assign({}, rv.heart); rv.heart[el.dataset.k] = ((rv.heart[el.dataset.k] || 0) + 1) % 4; saveDay({ review: rv }); render(); },
+    moveToTomorrow: () => {
+      const t = ((day().review || {}).nextMove || '').trim();
+      if (!t) return toast('先に「明日すぐ打つ一手」を書いてください');
+      LP.add('todos', { date: LP.addDays(cur, 1), priority: 'A1', text: t, minutes: 0, done: false, fromReview: cur });
+      toast('明日のToDoに入れました');
+    },
+    // 理念・目標
+    edition: (el) => { LP.setSetting('edition', el.dataset.v); render(); },
+    newEdition: () => {
+      const ne = $('newEd').value.trim(), ed = edition();
+      if (!/^\d{4}$/.test(ne)) return toast('西暦4けたで入れてください');
+      if (editions().includes(ne)) { LP.setSetting('edition', ne); render(); return toast(`${ne}年版はもうあります`); }
+      LP.all('principles', (p) => p.edition === ed).forEach((p) => LP.upsert('principles', `${ne}:${p.kind}`, { edition: ne, kind: p.kind, text: p.text, copiedFrom: p.id }));
+      LP.all('goals', (g) => g.edition === ed).forEach((g) => LP.upsert('goals', `${ne}:${g.areaId}:${g.horizon}`, { edition: ne, areaId: g.areaId, horizon: g.horizon, text: g.text, copiedFrom: g.id }));
+      LP.setSetting('edition', ne); render(); toast(`${ne}年版を作りました`);
+    },
+    // 設定
+    weekStart: (el) => { LP.setSetting('weekStart', +el.dataset.v); render(); },
+    export: () => {
+      const blob = new Blob([JSON.stringify(LP.exportAll(), null, 1)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `lifeplanner-backup-${LP.today()}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      LP.setSetting('lastBackupAt', new Date().toISOString());
+      render(); toast('バックアップを保存しました');
+    },
+    pickImport: () => $('fileIn').click(),
+    wipe: async (el) => {
+      if (!el.classList.contains('arm')) { el.classList.add('arm'); el.textContent = 'もう一度押すと消えます'; return; }
+      await LP.wipe(); ensureStandardHabits(); render(); toast('すべて消しました');
+    },
+  };
+
+  document.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-act]');
+    if (el && act[el.dataset.act]) return act[el.dataset.act](el, ev);
+    // タイムラインの空いている所をタップ → その時刻で追加
+    const col = ev.target.closest('.col');
+    if (col) {
+      const r = col.getBoundingClientRect();
+      const hpx = r.height / (24 - LP.setting('dayStartHour'));
+      const min = LP.setting('dayStartHour') * 60 + Math.floor(((ev.clientY - r.top) / hpx) * 2) * 30;
+      openBlockSheet({ lane: col.dataset.lane, start: LP.toHHMM(Math.min(min, 23 * 60)) });
+    }
+    if (ev.target.id === 'sheet') closeSheet();
+  });
+
+  // 文字入力は打つたびに保存（画面は描き直さない）
+  let tmr = {};
+  const later = (k, fn) => { clearTimeout(tmr[k]); tmr[k] = setTimeout(fn, 300); };
+  document.addEventListener('input', (ev) => {
+    const el = ev.target;
+    const k = el.dataset.in;
+    if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
+    else if (k === 'cause' || k === 'nextMove' || k === 'thanks') later(k, () => saveDay({ review: Object.assign({}, day().review, { [k]: el.value }) }));
+    else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
+    else if (el.dataset.pin) {
+      const ed = edition(), kind = el.dataset.pin;
+      later('p' + kind, () => LP.upsert('principles', `${ed}:${kind}`, { edition: ed, kind, text: el.value }));
+    } else if (el.dataset.gin) {
+      const ed = edition(), [areaId, horizon] = el.dataset.gin.split(':');
+      later('g' + el.dataset.gin, () => LP.upsert('goals', `${ed}:${areaId}:${horizon}`, { edition: ed, areaId, horizon, text: el.value }));
+    }
+  });
+  document.addEventListener('change', async (ev) => {
+    const el = ev.target;
+    if (el.dataset.in === 'focusArea') { saveDay({ focus: Object.assign({}, day().focus, { areaId: el.value || null }) }); }
+    else if (el.dataset.in === 'dayStart') { LP.setSetting('dayStartHour', +el.value); toast('変更しました'); }
+    else if (el.id === 'fileIn' && el.files[0]) {
+      try {
+        const n = LP.importAll(JSON.parse(await el.files[0].text()));
+        ensureStandardHabits(); render(); toast(`${n}件を読み込みました`);
+      } catch (e) { toast('読み込めませんでした：' + e.message); }
+      el.value = '';
+    }
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.id === 'nTx' && !ev.isComposing) act.addTodo();
+    if (ev.key === 'Escape') closeSheet();
+  });
+
+  // 日付が変わったまま開きっぱなしでも、戻ってきたら今日に合わせる
+  let lastToday = LP.today();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && LP.today() !== lastToday) {
+      if (cur === lastToday) cur = LP.today();
+      lastToday = LP.today(); render();
+    }
+  });
+
+  window.addEventListener('hashchange', route);
+
+  LP.init().then(() => {
+    ensureStandardHabits();
+    route();
+  });
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
