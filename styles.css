@@ -160,3 +160,7 @@ i.invest{background:var(--ok)}i.consume{background:var(--sub)}i.waste{background
 .big{font-size:34px;font-weight:700;line-height:1.15;margin:0 0 6px}
 .big small{font-size:15px;color:var(--sub);margin-left:2px}
 nav.tabs a{font-size:11px}
+.blk.g::after{content:"G";position:absolute;right:5px;top:3px;font-size:10px;font-weight:700;color:var(--sub)}
+.sw{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}
+.sw input{width:20px;height:20px}
+.sw small{color:var(--sub);font-size:12px}

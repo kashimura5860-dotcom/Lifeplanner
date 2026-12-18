@@ -105,7 +105,8 @@
       const a = LP.toMin(b.start) / 60, e = LP.toMin(b.end) / 60;
       return `top:calc(${a - H0} * var(--h) + 1px);height:calc(${Math.max(e - a, 0.25)} * var(--h) - 2px)`;
     };
-    const blk = (b, cls) =>
+    const blk = (b, cls) => blk0(b, cls + (b.source.kind === 'gcal' ? ' g' : ''));
+    const blk0 = (b, cls) =>
       `<button class="blk ${cls}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b>${b.start}–${b.end}</button>`;
 
     view.innerHTML = `
@@ -162,7 +163,8 @@ ${decl ? `<section class="decl">
 </section>
 
 <section id="sTl">
-  <h2>予定と結果<em>空いている所をタップで追加</em></h2>
+  <h2>予定と結果<em>${calOn() ? 'Googleカレンダー連携中・' : ''}空いている所をタップで追加</em></h2>
+  ${(allDay[cur] || []).length ? `<div class="meta" style="margin-bottom:8px">${allDay[cur].map((t) => `<span class="chip">終日 ${esc(t)}</span>`).join('')}</div>` : ''}
   <div class="tl">
     <span></span><span class="hd">予定</span><span class="hd">結果</span>
     <div class="hrs" style="height:calc(${H1 - H0} * var(--h))">${Array.from({ length: H1 - H0 + 1 }, (_, i) => `<div class="n" style="top:calc(${i} * var(--h))">${H0 + i}</div>`).join('')}</div>
@@ -236,6 +238,8 @@ ${todayMoneySection()}
       <label class="fl" for="bA">分野</label>
       <select class="fld" id="bA"><option value="">なし</option>${LP.AREAS.map((a) => `<option value="${a.id}" ${b && b.areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select>
       ${plan ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="bK" ${b && b.isFocus ? 'checked' : ''}> 最重点目標の時間</label>` : ''}
+      ${plan && !b && calOn() ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px"><input type="checkbox" id="bG" checked> Googleカレンダーにも入れる</label>` : ''}
+      ${b && b.source.kind === 'gcal' ? `<p class="hint">Googleカレンダーの予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。直すとカレンダーにも反映されます（繰り返しの予定は時刻と削除が反映されません）。</p>` : ''}
       <div class="row"><button class="btn pri" data-act="saveBlock">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
       ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>` : ''}
       ${b ? `<div class="row"><button class="btn dan" data-act="delBlock" data-id="${b.id}">削除</button></div>` : ''}`;
@@ -410,11 +414,12 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
   const expenses = (pred) => LP.all('expenses', pred).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
   const k3 = (id) => LP.KIND3.find((k) => k.id === id) || LP.KIND3[1];
   const sumAmt = (L) => L.reduce((s, e) => s + (+e.amount || 0), 0);
-  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', seed: '' };
+  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', zaim: 'Zaim', seed: '' };
+  const hasRef = (e, k) => !!((e.refs || {})[k] || (k === 'statement' && e.statementRef));
   const expRow = (e, showDate) => `
     <li>
       <button class="k3 ${e.kind3} ${e.kind3Confirmed ? '' : 'tent'}" data-act="cycleK3" data-id="${e.id}" aria-label="区分 ${k3(e.kind3).name}${e.kind3Confirmed ? '' : '（未確定）'}">${k3(e.kind3).short}</button>
-      <button class="tt" data-act="editExp" data-id="${e.id}">${esc(e.payee || '（内容なし）')}<small>${showDate ? +e.date.slice(5, 7) + '/' + +e.date.slice(8) + ' ' : ''}${e.time || ''} ${esc(e.category)}${SRC[e.source.kind] ? '・' + SRC[e.source.kind] : ''}${e.statementRef ? '・明細✓' : ''}</small></button>
+      <button class="tt" data-act="editExp" data-id="${e.id}">${esc(e.payee || '（内容なし）')}<small>${showDate ? +e.date.slice(5, 7) + '/' + +e.date.slice(8) + ' ' : ''}${e.time || ''} ${esc(e.category)}${SRC[e.source.kind] ? '・' + SRC[e.source.kind] : ''}${hasRef(e, 'zaim') ? '・Zaim✓' : ''}${hasRef(e, 'statement') ? '・明細✓' : ''}</small></button>
       <span class="amt n">${LP.yen(e.amount)}</span>
     </li>`;
   const k3Bar = (L) => {
@@ -592,28 +597,131 @@ ${cats.length ? `<section>
     } finally { syncing = false; }
   }
 
+  // 後から届く記録（明細・Zaim）を、その場の記録と突き合わせる。
+  // 同じ金額で日付が前後2日以内のものを同じ支払いとみなし、二重に数えない。候補が複数なら店名が近い方
+  const bigrams = (t) => { t = String(t || '').replace(/\s/g, '').toLowerCase(); const o = new Set(); for (let i = 0; i < t.length - 1; i++) o.add(t.slice(i, i + 2)); return o; };
+  const sim = (a, b) => { const A = bigrams(a), B = bigrams(b); let n = 0; A.forEach((x) => B.has(x) && n++); return n / Math.max(1, Math.min(A.size, B.size)); };
+  function matchOrAdd(kind, ext, f) {
+    if (LP.findBySource('expenses', null, ext) || LP.all('expenses', (e) => (e.refs || {})[kind] === ext || e.statementRef === ext).length) return 'skip';
+    const dd = (d) => Math.abs((LP.parseYmd(d) - LP.parseYmd(f.date)) / 864e5);
+    const C = LP.all('expenses', (e) => !hasRef(e, kind) && e.source.kind !== kind && +e.amount === +f.amount && dd(e.date) <= 2)
+      .sort((a, b) => sim(b.payee, f.payee) - sim(a.payee, f.payee) || dd(a.date) - dd(b.date));
+    if (C[0]) {
+      const e = C[0];
+      LP.update('expenses', e.id, { refs: Object.assign({}, e.refs, { [kind]: ext }), card: e.card || f.card || '', payee: e.payee || f.payee });
+      return 'match';
+    }
+    newExpense(Object.assign({ time: '' }, f), { kind, externalId: ext });
+    return 'add';
+  }
+
   function importStatement() {
     const card = $('stCard').value.trim() || 'カード';
     LP.setSetting('lastStatementCard', card);
     const lines = $('stRows').value.split(/\n/).map((l) => l.trim()).filter(Boolean);
-    let added = 0, matched = 0, skipped = 0, bad = 0;
+    const c = { add: 0, match: 0, skip: 0, bad: 0 };
     lines.forEach((l) => {
       const parts = l.split(/[,\t]/).map((x) => x.trim());
-      if (parts.length < 3) return bad++;
+      if (parts.length < 3) return c.bad++;
       const date = parts[0].replace(/[/.]/g, '-').replace(/-(\d)(?!\d)/g, '-0$1');
       const amount = LP.parseAmount(parts[parts.length - 1]);
       const payee = parts.slice(1, -1).join(' ');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !amount) return bad++;
-      const ext = `${card}:${date}:${amount}:${payee}`;
-      if (LP.findBySource('expenses', 'statement', ext) || LP.all('expenses', (e) => e.statementRef === ext).length) return skipped++;
-      const near = (d) => Math.abs((LP.parseYmd(d) - LP.parseYmd(date)) / 864e5) <= 2;
-      const hit = LP.all('expenses', (e) => !e.statementRef && e.source.kind !== 'statement' && +e.amount === amount && near(e.date))[0];
-      if (hit) { LP.update('expenses', hit.id, { statementRef: ext, card: hit.card || card }); matched++; return; }
-      newExpense({ date, time: '', amount, payee, card }, { kind: 'statement', externalId: ext });
-      added++;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !amount) return c.bad++;
+      c[matchOrAdd('statement', `${card}:${date}:${amount}:${payee}`, { date, amount, payee, card })]++;
     });
     render();
-    toast(`追加${added}件・照合${matched}件${skipped ? `・取込済み${skipped}件` : ''}${bad ? `・読めない行${bad}件` : ''}`);
+    toast(`追加${c.add}件・照合${c.match}件${c.skip ? `・取込済み${c.skip}件` : ''}${c.bad ? `・読めない行${c.bad}件` : ''}`);
+  }
+
+  // ---------- 連携ハブ（Apps Script）：Zaim・Googleカレンダー ----------
+  const hubOn = () => !!LP.setting('inboxUrl');
+  async function hubGet(params) {
+    const url = LP.setting('inboxUrl');
+    const q = new URLSearchParams(Object.assign({ token: LP.setting('inboxToken') || '' }, params));
+    const j = await (await fetch(`${url}${url.includes('?') ? '&' : '?'}${q}`)).json();
+    if (!j.ok) throw new Error(j.error === 'token' ? '合言葉が違います' : j.error || '連携ハブが応答しません');
+    return j;
+  }
+  async function hubPost(body) {
+    // text/plain で送ると、ブラウザの事前確認なしでApps Scriptに届く
+    const r = await fetch(LP.setting('inboxUrl'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: LP.setting('inboxToken') || '' }, body)) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '連携ハブが応答しません');
+    return j;
+  }
+
+  let zaimBusy = false;
+  async function syncZaim(manual) {
+    if (!hubOn() || !LP.setting('zaimOn') || zaimBusy) { if (manual && !LP.setting('zaimOn')) toast('設定でZaim連携をオンにしてください'); return; }
+    const last = LP.setting('zaimSyncedAt');
+    if (!manual && last && Date.now() - new Date(last) < 3600e3) return; // 自動は1時間に1回
+    zaimBusy = true;
+    try {
+      const j = await hubGet({ action: 'zaim', start: LP.addDays(LP.today(), -45), end: LP.today() });
+      const c = { add: 0, match: 0, skip: 0 };
+      (j.rows || []).forEach((m) => {
+        const amount = LP.parseAmount(m.amount);
+        if (!amount) return;
+        c[matchOrAdd('zaim', 'zaim:' + m.id, { date: m.date, amount, payee: m.place || m.name || m.comment || 'Zaim', memo: m.comment && m.comment !== m.place ? m.comment : '' })]++;
+      });
+      LP.setSetting('zaimSyncedAt', new Date().toISOString());
+      if (c.add || c.match) render();
+      if (manual || c.add || c.match) toast(`Zaim：追加${c.add}件・照合${c.match}件`);
+    } catch (e) { if (manual) toast('Zaimから取り込めませんでした：' + e.message); }
+    finally { zaimBusy = false; }
+  }
+
+  // Googleカレンダー：その日の予定を「予定」列に並べる（source.kind = gcal、externalId = 予定のID）
+  const calOn = () => hubOn() && LP.setting('calendarOn');
+  const calSyncedAt = {};
+  const allDay = {};
+  const localHHMM = (iso, d) => {
+    const t = new Date(iso);
+    const td = LP.ymd(t);
+    if (td < d) return '00:00';
+    if (td > d) return '24:00';
+    return LP.toHHMM(t.getHours() * 60 + t.getMinutes());
+  };
+  const toISO = (d, hhmm) => { const x = LP.parseYmd(d); x.setMinutes(LP.toMin(hhmm)); return x.toISOString(); };
+  async function syncCalendar(d, force) {
+    if (!calOn()) return;
+    if (!force && calSyncedAt[d] && Date.now() - calSyncedAt[d] < 120e3) return;
+    calSyncedAt[d] = Date.now();
+    try {
+      const j = await hubGet({ action: 'events', start: d, end: d });
+      let changed = false;
+      const seen = new Set();
+      allDay[d] = [];
+      (j.events || []).forEach((ev) => {
+        if (ev.allDay) return allDay[d].push(ev.title);
+        const f = { title: ev.title || '（無題）', start: localHHMM(ev.start, d), end: localHHMM(ev.end, d), location: ev.location || '', calendar: ev.calendar };
+        if (LP.toMin(f.end) <= LP.toMin(f.start)) return;
+        seen.add(ev.id);
+        const b = LP.findBySource('blocks', 'gcal', ev.id);
+        if (b && b.deleted) return; // アプリで消したものは出さない
+        if (!b) {
+          // アプリから送った直後の予定は、同じ時刻・題名の手元の予定に結びつける
+          const mine = LP.all('blocks', (x) => x.date === d && x.lane === 'plan' && x.source.kind !== 'gcal' && x.title === f.title && x.start === f.start && x.end === f.end)[0];
+          if (mine) LP.update('blocks', mine.id, { source: { kind: 'gcal', externalId: ev.id, origin: 'app' } });
+          else LP.add('blocks', Object.assign({ date: d, lane: 'plan' }, f), { kind: 'gcal', externalId: ev.id });
+          changed = true;
+        }
+        else if (b.title !== f.title || b.start !== f.start || b.end !== f.end || b.date !== d) { LP.update('blocks', b.id, Object.assign({ date: d }, f)); changed = true; }
+      });
+      LP.all('blocks', (b) => b.date === d && b.source.kind === 'gcal' && !seen.has(b.source.externalId)).forEach((b) => { LP.remove('blocks', b.id); changed = true; });
+      if ((changed || allDay[d].length) && tab === 'today' && cur === d) render();
+    } catch (e) { console.warn(e); }
+  }
+  async function pushBlockToCalendar(b, kind) {
+    try {
+      if (kind === 'add') {
+        const j = await hubPost({ action: 'addEvent', title: b.title, start: toISO(b.date, b.start), end: toISO(b.date, b.end) });
+        LP.update('blocks', b.id, { source: { kind: 'gcal', externalId: j.id, origin: 'app' } });
+      } else if (kind === 'update') {
+        const j = await hubPost({ action: 'updateEvent', id: b.source.externalId, title: b.title, start: toISO(b.date, b.start), end: toISO(b.date, b.end) });
+        if (j.id && j.id !== b.source.externalId) LP.update('blocks', b.id, { source: Object.assign({}, b.source, { externalId: j.id }) });
+      } else if (kind === 'delete') await hubPost({ action: 'deleteEvent', id: b.source.externalId });
+    } catch (e) { toast('Googleカレンダーに反映できませんでした：' + e.message); }
   }
 
   // ---------- 理念・目標 ----------
@@ -663,12 +771,15 @@ ${cats.length ? `<section>
   <select class="fld" data-in="dayStart">${[4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${LP.setting('dayStartHour') === h ? 'selected' : ''}>${h}時から</option>`).join('')}</select>
 </section>
 <section>
-  <h2>受け箱（ウォレット決済の自動取り込み）<em>${LP.setting('inboxSyncedAt') ? '前回 ' + new Date(LP.setting('inboxSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未設定'}</em></h2>
+  <h2>連携ハブ（ウォレット決済・Zaim・カレンダー）<em>${LP.setting('inboxSyncedAt') ? '前回 ' + new Date(LP.setting('inboxSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未設定'}</em></h2>
   <label class="fl" for="inUrl">受け箱のURL（Apps ScriptのウェブアプリURL）</label>
   <input class="fld" id="inUrl" data-in="inboxUrl" value="${esc(LP.setting('inboxUrl') || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
   <label class="fl" for="inTok">合言葉</label>
   <input class="fld" id="inTok" data-in="inboxToken" value="${esc(LP.setting('inboxToken') || '')}" autocapitalize="off" autocorrect="off">
-  <div class="row"><button class="btn" data-act="sync">いま取り込む</button></div>
+  <label class="sw"><input type="checkbox" data-in="calendarOn" ${LP.setting('calendarOn') ? 'checked' : ''}> Googleカレンダーと予定を同期する</label>
+  <label class="sw"><input type="checkbox" data-in="zaimOn" ${LP.setting('zaimOn') ? 'checked' : ''}> Zaimの記録を取り込む${LP.setting('zaimSyncedAt') ? `<small>（前回 ${new Date(LP.setting('zaimSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）</small>` : ''}</label>
+  <div class="row"><button class="btn" data-act="hubCheck">つながりを確認</button><button class="btn" data-act="syncAll">いま取り込む</button></div>
+  <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
   <h2>バックアップ<em>${lastBk ? '前回 ' + new Date(lastBk).toLocaleDateString('ja-JP') : 'まだ保存していません'}</em></h2>
@@ -686,7 +797,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.3 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.4 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- 画面切り替え ----------
@@ -696,7 +807,7 @@ ${cats.length ? `<section>
     else if (tab === 'review') renderReview();
     else if (tab === 'money') renderMoney();
     else if (tab === 'settings') renderSettings();
-    else renderToday();
+    else { renderToday(); syncCalendar(cur); }
   }
   function route() {
     const h = location.hash.slice(1);
@@ -745,8 +856,13 @@ ${cats.length ? `<section>
       if (LP.toMin(en) <= LP.toMin(st)) return toast('終了は開始より後にしてください');
       const f = { title, start: st, end: en, areaId: $('bA').value || null };
       if ($('bK')) f.isFocus = $('bK').checked;
-      if (s.dataset.id) LP.update('blocks', s.dataset.id, f);
-      else LP.add('blocks', Object.assign({ date: cur, lane: s.dataset.lane }, f));
+      if (s.dataset.id) {
+        const b = LP.update('blocks', s.dataset.id, f);
+        if (calOn() && b.source.kind === 'gcal') pushBlockToCalendar(b, 'update');
+      } else {
+        const b = LP.add('blocks', Object.assign({ date: cur, lane: s.dataset.lane }, f));
+        if ($('bG') && $('bG').checked) pushBlockToCalendar(b, 'add');
+      }
       closeSheet(); render();
     },
     asPlanned: (el) => {
@@ -754,7 +870,7 @@ ${cats.length ? `<section>
       LP.add('blocks', { date: p.date, lane: 'result', title: p.title, start: p.start, end: p.end, areaId: p.areaId, planId: p.id });
       closeSheet(); render(); toast('結果に入れました');
     },
-    delBlock: (el) => { LP.remove('blocks', el.dataset.id); closeSheet(); render(); toast('削除しました'); },
+    delBlock: (el) => { const b = LP.remove('blocks', el.dataset.id); if (calOn() && b.source.kind === 'gcal') pushBlockToCalendar(b, 'delete'); closeSheet(); render(); toast('削除しました'); },
     closeSheet,
     habit: (el) => {
       const id = el.dataset.id, v = (habitMark(id) + 1) % 4;
@@ -811,6 +927,12 @@ ${cats.length ? `<section>
     },
     importStatement,
     sync: () => syncInbox(true),
+    syncAll: async () => { await syncInbox(true); await syncZaim(true); if (calOn()) { await syncCalendar(LP.today(), true); toast('カレンダーを読み込みました'); } },
+    hubCheck: async () => {
+      if (!hubOn()) return toast('URLを入れてください');
+      try { const j = await hubGet({ action: 'ping' }); toast(`つながりました。カレンダー：${(j.calendar || []).join('、') || 'なし'}・Zaim：${j.zaim ? '連携済み' : '未連携'}`); }
+      catch (e) { toast('つながりません：' + e.message); }
+    },
     // 週・月の振り返り
     rvLevel: (el) => { rvLevel = el.dataset.v; render(); },
     rvMove: (el) => {
@@ -894,6 +1016,7 @@ ${cats.length ? `<section>
   document.addEventListener('change', async (ev) => {
     const el = ev.target;
     if (el.dataset.in === 'focusArea') { saveDay({ focus: Object.assign({}, day().focus, { areaId: el.value || null }) }); }
+    else if (el.dataset.in === 'calendarOn' || el.dataset.in === 'zaimOn') { LP.setSetting(el.dataset.in, el.checked); toast(el.checked ? 'オンにしました' : 'オフにしました'); if (el.checked) el.dataset.in === 'zaimOn' ? syncZaim(true) : syncCalendar(LP.today(), true); }
     else if (el.dataset.in === 'dayStart') { LP.setSetting('dayStartHour', +el.value); toast('変更しました'); }
     else if (el.id === 'fileIn' && el.files[0]) {
       try {
@@ -912,7 +1035,7 @@ ${cats.length ? `<section>
   // 日付が変わったまま開きっぱなしでも、戻ってきたら今日に合わせる
   let lastToday = LP.today();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncInbox(false);
+    if (document.visibilityState === 'visible') { syncInbox(false); syncZaim(false); if (tab === 'today') syncCalendar(cur, true); }
     if (document.visibilityState === 'visible' && LP.today() !== lastToday) {
       if (cur === lastToday) cur = LP.today();
       lastToday = LP.today(); render();
@@ -925,6 +1048,7 @@ ${cats.length ? `<section>
     ensureStandardHabits();
     route();
     syncInbox(false);
+    syncZaim(false);
   });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

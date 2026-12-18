@@ -1,4 +1,4 @@
-# データ設計（v0.3）
+# データ設計（v0.4）
 
 アプリの中身が変わっても、iPhoneアプリ（SwiftUI）に移っても、この形のまま持っていけることを目標にした設計です。
 
@@ -39,10 +39,10 @@
 | plans | ランダム（週・月の最重点は `week:週の初日:focus` / `month:YYYY-MM:focus`） | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/theme/event）, `areaId`, `goalId`, `text` |
 | days | 日付 | `focus{text, areaId, goalId}`, `declRead{am, pm}`, `review{score, cause, nextMove, heart{gratitude,sunao,seijitsu,ai}, thanks}`, `voiceNote` |
 | todos | ランダム | `date`, `priority`（A1〜C3）, `text`, `minutes`, `done`, `doneAt`, `areaId`, `carriedFrom`, `fromReview` |
-| blocks | ランダム | `date`, `lane`（plan/result）, `start`, `end`, `title`, `areaId`, `isFocus`, `planId`（結果が対応する予定） |
+| blocks | ランダム | `date`, `lane`（plan/result）, `start`, `end`, `title`, `areaId`, `isFocus`, `planId`（結果が対応する予定）, `location`, `calendar`。Googleカレンダーの予定は `source.kind = gcal`、`externalId` = 予定ID@開始時刻 |
 | habits | `std-1`〜 / `my-1`〜 | `name`, `group`（custom/standard）, `areaId`, `order`, `active` |
 | habitLogs | `日付:習慣id` | `date`, `habitId`, `mark`（0空 1○ 2△ 3×） |
-| expenses | ランダム | `date`, `time`, `amount`, `payee`, `category`, `kind3`（invest/consume/waste）, `kind3Confirmed`, `card`, `memo`, `statementRef`（明細と照合済みの印）。`source.kind` = applepay（受け箱の行ID）/ manual / statement（`カード:日付:金額:店名`） |
+| expenses | ランダム | `date`, `time`, `amount`, `payee`, `category`, `kind3`（invest/consume/waste）, `kind3Confirmed`, `card`, `memo`, `refs{statement, zaim}`（後から届いた記録と照合済みの印。旧 `statementRef`）。`source.kind` = applepay（受け箱の行ID）/ manual / statement（`カード:日付:金額:店名`）/ zaim（`zaim:記録ID`） |
 | assets | `YYYY-MM` | `month`, `items{cash, invest, ownStock, other, debt}`（円）, `total` |
 | health | ランダム | `date`, `metric`（weight/bodyFat/steps/sleep/workout/wake）, `value`, `unit`, `source` |
 | reviews | `week:週の初日` / `month:YYYY-MM` | `level`, `period`, `answers`（週：good/bad/waste/nextGoal、月：achieve/effective/ineffective/redo/nextMonth） |
