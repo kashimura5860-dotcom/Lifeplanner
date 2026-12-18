@@ -117,7 +117,7 @@
     <button class="ar" data-act="day" data-n="1" aria-label="次の日">›</button>
   </div>
   <div class="dsub n"><span>${dt.getFullYear()}年・${age}歳</span>${isToday ? '' : '<button data-act="goToday">今日へ戻る</button>'}</div>
-  <div class="seg"><button data-act="jump" data-to="sFocus">朝の1分</button><button data-act="jump" data-to="sReview">夜の1分</button></div>
+  <div class="seg"><button data-act="jump" data-to="sFocus">朝のプライムタイム</button><button data-act="jump" data-to="sReview">夜のプライムタイム</button></div>
 </header>
 ${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「理念・目標」で入力してください。</div>` : ''}
 ${needBk ? `<div class="banner">最後のバックアップから1週間以上たっています。「設定」→「バックアップを保存」をおすすめします。</div>` : ''}
