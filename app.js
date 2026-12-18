@@ -123,7 +123,7 @@ ${empty ? `<div class="banner">理念・目的・目標がまだ空です。「�
 ${needBk ? `<div class="banner">最後のバックアップから1週間以上たっています。「設定」→「バックアップを保存」をおすすめします。</div>` : ''}
 
 <section class="focus" id="sFocus">
-  <h2>今日の最重点目標<em>何を・どこまで</em></h2>
+  <h2>今日の最重点目標<em>朝のプライムタイム15分</em></h2>
   ${(() => { const w = periodFocus('week', periodKey('week', cur)), m = periodFocus('month', periodKey('month', cur));
     return w || m ? `<p style="font-size:13px;opacity:.9;margin:-4px 0 8px">${w ? '今週：' + esc(w) : ''}${w && m ? '<br>' : ''}${m ? '今月：' + esc(m) : ''}</p>` : ''; })()}
   <textarea rows="2" data-in="focus" placeholder="今日いちばん大事なことを1つ">${esc((D.focus || {}).text)}</textarea>
@@ -181,7 +181,7 @@ ${decl ? `<section class="decl">
 </section>
 
 <section class="rv" id="sReview">
-  <h2>夜の振り返り<em>2分で終える</em></h2>
+  <h2>夜の振り返り<em>夜のプライムタイム15分</em></h2>
 
   <label>1. 数字<span>${(D.focus || {}).text ? `「${esc(D.focus.text)}」は何割できた？` : '今日の最重点目標は何割できた？'}</span></label>
   <div class="score">${Array.from({ length: 10 }, (_, i) => `<button class="n ${i + 1 === rv.score ? 'on' : i + 1 < (rv.score || 0) ? 'in' : ''}" data-act="score" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>
