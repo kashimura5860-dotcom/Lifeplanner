@@ -5,7 +5,7 @@
 (function () {
   const LP = (window.LP = window.LP || {});
 
-  LP.SCHEMA_VERSION = 1;
+  LP.SCHEMA_VERSION = 2; // 2: reviews を追加
   LP.DB_NAME = 'lifeplanner';
 
   // データの種類（ストア）。docs/data-model.md に各項目の説明あり
@@ -22,6 +22,7 @@
     'expenses',   // 出費（投資・消費・浪費）※フェーズ3で画面を作る
     'health',     // 健康の数値（体重・歩数・睡眠…）※フェーズ2
     'learnings',  // 学びメモ
+    'reviews',    // 週・月の振り返り（id = week:週の初日 / month:YYYY-MM）
   ];
 
   const mem = {};
