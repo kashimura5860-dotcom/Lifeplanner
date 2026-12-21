@@ -802,6 +802,10 @@ ${cats.length ? `<section>
   <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
+  <h2>朝・夜・日曜の合図</h2>
+  <p class="hint" style="margin:0">リマインダーで7:00・23:30・日曜21:00に合図を出し、ホーム画面のアイコンから開きます（Safariで開くとデータが別になります）。手順：docs/notify-setup.md</p>
+</section>
+<section>
   <h2>バックアップ<em>${lastBk ? '前回 ' + new Date(lastBk).toLocaleDateString('ja-JP') : 'まだ保存していません'}</em></h2>
   <p class="hint" style="margin:0 0 8px">データはこのiPhoneの中だけにあります。週1回「保存」して、ファイルアプリやiCloud Driveに置いてください。</p>
   <div class="row"><button class="btn pri" data-act="export">バックアップを保存</button></div>
