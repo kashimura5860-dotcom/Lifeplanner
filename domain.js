@@ -70,6 +70,26 @@
     ['振り返り', 'growth'],
   ];
 
+  // 食事バランス：手帳の4群×朝昼夜
+  LP.FOOD_GROUPS = [
+    { id: 'staple', name: '主食' },
+    { id: 'veg', name: '野菜' },
+    { id: 'protein', name: '肉魚乳' },
+    { id: 'fruit', name: '果物' },
+  ];
+  LP.MEALS = [
+    { id: 'am', name: '朝' },
+    { id: 'noon', name: '昼' },
+    { id: 'pm', name: '夜' },
+  ];
+  // セルフカウンセリング4問（選択理論）
+  LP.COUNSEL = [
+    { id: 'want', q: '自分は何を求めているのか？' },
+    { id: 'doing', q: 'そのために今、何をしているのか？' },
+    { id: 'effective', q: 'それは効果的か？' },
+    { id: 'better', q: 'もっと良い方法はないか？考えて、実行してみよう' },
+  ];
+
   LP.MARKS = ['', '○', '△', '×']; // 0=未記入 1=○ 2=△ 3=×
   LP.PRIORITIES = ['A1', 'A2', 'A3', 'A4', 'A5', 'B1', 'B2', 'B3', 'B4', 'B5', 'C1', 'C2', 'C3'];
 

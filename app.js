@@ -137,6 +137,7 @@ ${needBk ? `<div class="banner">最後のバックアップから1週間以上�
     <option value="">分野を選ぶ</option>
     ${LP.AREAS.map((a) => `<option value="${a.id}" ${(D.focus || {}).areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}
   </select>
+  <button class="link" style="color:#fff;display:block;margin-top:4px" data-act="counsel">迷ったら：セルフカウンセリング4問${D.counsel && Object.values(D.counsel).some(Boolean) ? '（記入あり）' : ''}</button>
 </section>
 
 ${decl ? `<section class="decl">
@@ -188,6 +189,8 @@ ${LP.reflectCard ? LP.reflectCard(cur) : ''}
   <p class="hint">タップで ○ → △ → × → 空 の順に変わります。</p>
 </section>
 
+${mealSection(D)}
+
 ${todayMoneySection()}
 
 <section class="rv" id="sReview">
@@ -223,6 +226,31 @@ ${todayMoneySection()}
       const v = habitMark(h.id);
       return `<button class="s${v}" data-act="habit" data-id="${h.id}"><span class="m">${LP.MARKS[v]}</span>${esc(h.name)}</button>`;
     }
+  }
+
+  // ---------- 食事バランス（4群×朝昼夜） ----------
+  function mealSection(D) {
+    const M = D.meals || {};
+    const n = LP.MEALS.reduce((s, m) => s + LP.FOOD_GROUPS.filter((g) => (M[m.id] || {})[g.id]).length, 0);
+    return `<section>
+  <h2>食事バランス<em class="n">${n}/12</em></h2>
+  <div class="meal">
+    <span></span>${LP.FOOD_GROUPS.map((g) => `<span class="hd">${g.name}</span>`).join('')}
+    ${LP.MEALS.map((m) => `<span class="hd l">${m.name}</span>${LP.FOOD_GROUPS.map((g) => { const on = (M[m.id] || {})[g.id];
+      return `<button class="${on ? 'on' : ''}" data-act="meal" data-m="${m.id}" data-g="${g.id}" aria-label="${m.name}の${g.name}" aria-pressed="${on ? 'true' : 'false'}">${on ? '●' : ''}</button>`; }).join('')}`).join('')}
+  </div>
+  <p class="hint">食べた群をタップ。カロリーではなくバランスを見ます。</p>
+</section>`;
+  }
+
+  function openCounselSheet() {
+    const C = day().counsel || {};
+    $('sheetIn').innerHTML = `
+      <h3>セルフカウンセリング4問</h3>
+      <p class="hint" style="margin:0 0 4px">迷ったとき、気持ちが乱れたときに。</p>
+      ${LP.COUNSEL.map((q, i) => `<label class="fl" for="cs-${q.id}">${i + 1}. ${q.q}</label><textarea class="t" id="cs-${q.id}" data-cs="${q.id}" rows="2">${esc(C[q.id])}</textarea>`).join('')}
+      <div class="row"><button class="btn pri" data-act="closeSheet">閉じる（自動で保存）</button></div>`;
+    $('sheet').classList.add('open');
   }
 
   // ---------- 予定・結果の入力シート ----------
@@ -782,7 +810,7 @@ ${cats.length ? `<section>
 </section>
 <section>
   <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
-  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧'], ['learnings', '学びメモ']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
 </section>
 <section>
   <h2>すべて消す</h2>
@@ -795,6 +823,7 @@ ${cats.length ? `<section>
   // ---------- 画面切り替え ----------
   function render() {
     document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
+    document.body.dataset.tab = tab;
     if (screens[tab]) screens[tab].render();
     else if (tab === 'plan') renderReview();
     else if (tab === 'money') renderMoney();
@@ -871,6 +900,13 @@ ${cats.length ? `<section>
       LP.upsert('habitLogs', `${cur}:${id}`, { date: cur, habitId: id, mark: v });
       render();
     },
+    meal: (el) => {
+      const M = JSON.parse(JSON.stringify(day().meals || {}));
+      const m = (M[el.dataset.m] = M[el.dataset.m] || {});
+      m[el.dataset.g] = !m[el.dataset.g];
+      saveDay({ meals: M }); render();
+    },
+    counsel: () => openCounselSheet(),
     score: (el) => { const rv = Object.assign({}, day().review); rv.score = rv.score === +el.dataset.v ? null : +el.dataset.v; saveDay({ review: rv }); render(); },
     heart: (el) => { const rv = Object.assign({ heart: {} }, day().review); rv.heart = Object.assign({}, rv.heart); rv.heart[el.dataset.k] = ((rv.heart[el.dataset.k] || 0) + 1) % 4; saveDay({ review: rv }); render(); },
     moveToTomorrow: () => {
@@ -992,6 +1028,7 @@ ${cats.length ? `<section>
     if (el.dataset.lin) later('l' + el.dataset.lin, () => LP.onInput[el.dataset.lin.split(':')[0]](el));
     else if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
     else if (k === 'cause' || k === 'nextMove' || k === 'thanks') later(k, () => saveDay({ review: Object.assign({}, day().review, { [k]: el.value }) }));
+    else if (el.dataset.cs) later('cs' + el.dataset.cs, () => saveDay({ counsel: Object.assign({}, day().counsel, { [el.dataset.cs]: el.value }) }));
     else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
     else if (k === 'inboxUrl' || k === 'inboxToken') later(k, () => LP.setSetting(k, el.value.trim()));
     else if (el.dataset.pf) {

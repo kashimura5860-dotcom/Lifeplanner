@@ -3,7 +3,7 @@
 (function () {
   const LP = (window.LP = window.LP || {});
   const U = () => LP.ui;
-  let mode = 'read'; // read / edit
+  let mode = 'read'; // read / learn / edit
 
   const items = (kind) =>
     LP.all('lists', (r) => r.kind === kind).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -43,11 +43,15 @@
     const view = U().view();
 
     const head = `
-<header><div class="dnav"><h1>ビジョン</h1></div>
-  <div class="seg"><button class="${mode === 'read' ? 'on' : ''}" data-act="vMode" data-v="read">読む</button><button class="${mode === 'edit' ? 'on' : ''}" data-act="vMode" data-v="edit">直す</button></div>
-  ${eds.length > 1 ? `<div class="seg">${eds.map((e) => `<button class="${e === ed ? 'on' : ''}" data-act="edition" data-v="${e}">${e}年版</button>`).join('')}</div>` : ''}
+<header><div class="dnav"><h1>ビジョン・学び</h1></div>
+  <div class="seg">${[['read', '読む'], ['learn', '学び'], ['edit', '直す']].map(([v, n]) => `<button class="${mode === v ? 'on' : ''}" data-act="vMode" data-v="${v}">${n}</button>`).join('')}</div>
+  ${eds.length > 1 && mode !== 'learn' ? `<div class="seg">${eds.map((e) => `<button class="${e === ed ? 'on' : ''}" data-act="edition" data-v="${e}">${e}年版</button>`).join('')}</div>` : ''}
 </header>`;
 
+    if (mode === 'learn') {
+      view.innerHTML = head + LP.learnView();
+      return;
+    }
     if (mode === 'edit') {
       view.innerHTML = head + `
 <section>

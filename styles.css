@@ -242,3 +242,19 @@ nav.tabs a{font-size:11px}
 .yrow span{font-size:13px;line-height:1.5}
 .yrow span i{font-style:normal;font-size:11px;font-weight:700;color:var(--sub);margin-right:6px}
 .yrow small{font-size:12px;color:var(--sub)}
+.meal{display:grid;grid-template-columns:28px repeat(4,minmax(0,1fr));gap:5px;align-items:center}
+.meal .hd{font-size:12px;color:var(--sub);font-weight:600;text-align:center}
+.meal .hd.l{text-align:left;font-size:13px;color:var(--ink)}
+.meal button{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ok);font-size:16px;padding:0}
+.meal button.on{background:var(--ok);border-color:var(--ok);color:#fff}
+/* learn */
+.fab{position:fixed;right:max(14px,calc(50% - 226px));bottom:calc(70px + env(safe-area-inset-bottom,0px));z-index:9;height:40px;padding:0 14px;border-radius:99px;border:0;background:var(--ink);color:var(--card);font:inherit;font-size:13px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+body[data-tab=settings] .fab{display:none}
+.jumps button.on,.cards button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.llist{display:grid;gap:8px;margin-top:12px}
+.lcard{display:flex;flex-direction:column;gap:3px;text-align:left;background:var(--card);border:0;border-radius:16px;padding:12px 14px;font:inherit;color:var(--ink)}
+.lcard small{font-size:12px;color:var(--sub)}
+.lcard b{font-size:15px;line-height:1.45}
+.lcard span{font-size:13.5px;line-height:1.55;color:var(--sub)}
+.lcard .act{color:var(--acc);font-weight:600}
+.lcard .tg{font-size:12px}
