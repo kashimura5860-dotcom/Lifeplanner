@@ -30,7 +30,21 @@
     { id: 'value_sunao', name: '理念：素直', rows: 2 },
     { id: 'value_seijitsu', name: '理念：誠実', rows: 2 },
     { id: 'value_ai', name: '理念：愛', rows: 2 },
+    { id: 'reasons', name: '成功すべき理由', rows: 4 },
+    { id: 'life', name: '望む生活', rows: 2 },
+    { id: 'job', name: '望む仕事', rows: 2 },
+    { id: 'contract', name: '自分自身との契約書「私の目標」', rows: 3 },
   ];
+
+  // ビジョン画面の一覧（store lists の kind）
+  LP.LIST_KINDS = {
+    history: { name: '自分100年史', unit: '件' },
+    family: { name: '家族', unit: '人' },
+    wish: { name: 'やりたいこと100', unit: '件' },
+    strength: { name: '長所カード', unit: '枚' },
+    win: { name: '勝利リスト', unit: '件' },
+    mandala: { name: '思考拡張シート', unit: '' },
+  };
 
   // 夜の振り返り「心」：理念4つ（松下式の自己観照）
   LP.HEART = [

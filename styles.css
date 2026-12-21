@@ -164,3 +164,46 @@ nav.tabs a{font-size:11px}
 .sw{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}
 .sw input{width:20px;height:20px}
 .sw small{color:var(--sub);font-size:12px}
+/* vision */
+.jumps{display:flex;gap:6px;overflow-x:auto;margin:12px -14px 0;padding:0 14px;scrollbar-width:none}
+.jumps::-webkit-scrollbar{display:none}
+.jumps button{flex:none;height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.vhero{background:var(--hd);color:var(--hdink)}
+.vhero .motto{font-size:15px;letter-spacing:.3em;color:var(--acc);font-weight:700;margin-bottom:8px}
+.vhero .lbl{font-size:12px;opacity:.7;font-weight:600;margin-top:10px}
+.big2{font-size:19px;font-weight:700;line-height:1.6}
+.mid2{font-size:15px;line-height:1.7}
+.body{font-size:15px;line-height:1.75}
+.contract{border-left:3px solid var(--acc);padding-left:10px}
+.vals{display:grid;gap:8px}
+.vals div{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;align-items:baseline}
+.vals b{color:var(--acc);font-size:16px}
+.vals span{font-size:14px;line-height:1.6}
+.gl{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px;font-size:14px;line-height:1.55;padding:3px 0}
+.gl span{font-size:12px;font-weight:700;color:var(--sub);padding-top:2px}
+.hist{list-style:none;margin:8px 0 0;padding:0}
+.hist li{display:grid;grid-template-columns:44px 40px minmax(0,1fr);gap:8px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.hist li:first-child{border-top:0}
+.hist .y{font-weight:700}
+.hist .a{color:var(--sub);font-size:13px}
+.hist .t{background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit;line-height:1.5}
+.hist .t small{display:block;font-size:12px;color:var(--sub)}
+.hist li.past{opacity:.6}
+.hist li.nowr,.hist li.cur{background:var(--acc2);border-radius:10px;padding-left:6px;padding-right:6px;color:var(--acc);font-weight:700}
+.add3{display:grid;grid-template-columns:76px minmax(0,1fr) 48px;gap:6px;margin-top:10px}
+.add3 input{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;width:100%}
+.add3 button{height:44px;border-radius:10px;border:0;background:var(--ink);color:var(--card);font-size:22px}
+.cards{display:flex;flex-wrap:wrap;gap:6px}
+.cards button{min-height:40px;padding:6px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;font-weight:600}
+.mand{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.mand button,.mand textarea{min-height:76px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px;line-height:1.35;padding:6px;text-align:center;position:relative;word-break:break-all}
+.mand textarea{resize:none;text-align:left;font-size:14px}
+.mand .c{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.mand button small{position:absolute;right:5px;bottom:3px;font-size:10px;color:var(--sub)}
+.reflect p{font-size:14.5px;line-height:1.6}
+.reflect .nx{margin-top:8px;font-size:13.5px;color:var(--sub)}
+.reflect .nx b{color:var(--ink)}
+.reflect .nx small{margin-left:6px;color:var(--acc);font-weight:700}
+.tag2{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--acc2);color:var(--acc);margin-right:6px}
+.meta{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--plan);color:var(--ink);border:0;font-family:inherit}

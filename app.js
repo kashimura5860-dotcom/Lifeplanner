@@ -7,6 +7,10 @@
 
   let cur = LP.today(); // 表示中の日
   let tab = 'today';
+  // 別ファイルの画面（vision.js など）は LP.screens・LP.acts・LP.onInput に登録する
+  const screens = (LP.screens = LP.screens || {});
+  LP.acts = LP.acts || {};
+  LP.onInput = LP.onInput || {};
   let rvLevel = 'week'; // 振り返り画面：week / month
   let rvAnchor = LP.today(); // 振り返り画面で表示中の期間に含まれる日
 
@@ -120,7 +124,7 @@
   <div class="dsub n"><span>${dt.getFullYear()}年・${age}歳</span>${isToday ? '' : '<button data-act="goToday">今日へ戻る</button>'}</div>
   <div class="seg"><button data-act="jump" data-to="sFocus">朝のプライムタイム</button><button data-act="jump" data-to="sReview">夜のプライムタイム</button></div>
 </header>
-${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「理念・目標」で入力してください。</div>` : ''}
+${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「ビジョン」→「直す」で入力してください。</div>` : ''}
 ${needBk ? `<div class="banner">最後のバックアップから1週間以上たっています。「設定」→「バックアップを保存」をおすすめします。</div>` : ''}
 
 <section class="focus" id="sFocus">
@@ -143,6 +147,7 @@ ${decl ? `<section class="decl">
     <button class="btn ${D.declRead && D.declRead.pm ? 'on' : ''}" data-act="read" data-k="pm">${D.declRead && D.declRead.pm ? '✓ ' : ''}夜に読んだ</button>
   </div>
 </section>` : ''}
+${LP.reflectCard ? LP.reflectCard(cur) : ''}
 
 <section>
   <h2>ToDo<em>${done}/${T.length} 完了</em></h2>
@@ -732,31 +737,6 @@ ${cats.length ? `<section>
     return [...s].sort().reverse();
   }
 
-  function renderGoals() {
-    const ed = edition();
-    const eds = editions();
-    view.innerHTML = `
-<header><div class="dnav"><h1>理念・目標</h1></div>
-  <div class="seg">${eds.map((e) => `<button class="${e === ed ? 'on' : ''}" data-act="edition" data-v="${e}">${e}年版</button>`).join('')}</div>
-</header>
-<section>
-  <h2>理念・ビジョン<em>${ed}年版</em></h2>
-  ${LP.PRINCIPLE_KINDS.map((k) => `<label class="fl" for="p-${k.id}">${k.name}</label><textarea class="t" id="p-${k.id}" rows="${k.rows}" data-pin="${k.id}">${esc(principle(k.id, ed))}</textarea>`).join('')}
-</section>
-<section>
-  <h2>7分野の目標<em>短期1年・中期1〜5年・長期5年以上</em></h2>
-  ${LP.AREAS.map((a) => `<div class="area"><h3>${a.name}<span>${a.need}</span></h3>
-    ${LP.HORIZONS.map((h) => `<label class="fl" for="g-${a.id}-${h.id}">${h.name}</label><textarea class="t" id="g-${a.id}-${h.id}" rows="2" data-gin="${a.id}:${h.id}">${esc(goalText(a.id, h.id, ed))}</textarea>`).join('')}
-  </div>`).join('')}
-</section>
-<section>
-  <h2>新しい年版を作る</h2>
-  <p class="hint" style="margin:0 0 8px">いまの${ed}年版を写して、次の年の版を作ります。古い版はそのまま残ります。</p>
-  <div class="row"><input class="fld n" id="newEd" inputmode="numeric" value="${+ed + 1}" style="flex:1"><button class="btn pri" data-act="newEdition">作る</button></div>
-</section>
-<p class="hint" style="text-align:center;margin-top:16px">入力した内容は自動で保存されます。</p>`;
-  }
-
   // ---------- 設定 ----------
   function renderSettings() {
     const c = LP.counts();
@@ -790,28 +770,29 @@ ${cats.length ? `<section>
 </section>
 <section>
   <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
-  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
 </section>
 <section>
   <h2>すべて消す</h2>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.4 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- 画面切り替え ----------
   function render() {
     document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
-    if (tab === 'goals') renderGoals();
+    if (screens[tab]) screens[tab].render();
     else if (tab === 'review') renderReview();
     else if (tab === 'money') renderMoney();
     else if (tab === 'settings') renderSettings();
     else { renderToday(); syncCalendar(cur); }
   }
   function route() {
-    const h = location.hash.slice(1);
-    tab = ['today', 'review', 'money', 'goals', 'settings'].includes(h) ? h : 'today';
+    let h = location.hash.slice(1);
+    if (h === 'goals') h = 'vision'; // 旧「理念・目標」タブ
+    tab = ['today', 'review', 'money', 'settings', ...Object.keys(screens)].includes(h) ? h : 'today';
     render();
     window.scrollTo(0, 0);
   }
@@ -975,6 +956,7 @@ ${cats.length ? `<section>
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]');
     if (el && act[el.dataset.act]) return act[el.dataset.act](el, ev);
+    if (el && LP.acts[el.dataset.act]) return LP.acts[el.dataset.act](el, ev);
     // タイムラインの空いている所をタップ → その時刻で追加
     const col = ev.target.closest('.col');
     if (col) {
@@ -992,7 +974,8 @@ ${cats.length ? `<section>
   document.addEventListener('input', (ev) => {
     const el = ev.target;
     const k = el.dataset.in;
-    if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
+    if (el.dataset.lin) later('l' + el.dataset.lin, () => LP.onInput[el.dataset.lin.split(':')[0]](el));
+    else if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
     else if (k === 'cause' || k === 'nextMove' || k === 'thanks') later(k, () => saveDay({ review: Object.assign({}, day().review, { [k]: el.value }) }));
     else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
     else if (k === 'inboxUrl' || k === 'inboxToken') later(k, () => LP.setSetting(k, el.value.trim()));
@@ -1043,6 +1026,14 @@ ${cats.length ? `<section>
   });
 
   window.addEventListener('hashchange', route);
+
+  // 別ファイルの画面から使う道具
+  LP.ui = {
+    $, esc, toast, render, closeSheet, edition, editions, principle, goalText,
+    view: () => view,
+    cur: () => cur,
+    openSheet: (html) => { $('sheetIn').innerHTML = html; $('sheetIn').dataset.id = ''; $('sheet').classList.add('open'); },
+  };
 
   LP.init().then(() => {
     ensureStandardHabits();
