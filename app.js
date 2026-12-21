@@ -11,7 +11,8 @@
   const screens = (LP.screens = LP.screens || {});
   LP.acts = LP.acts || {};
   LP.onInput = LP.onInput || {};
-  let rvLevel = 'week'; // 振り返り画面：week / month
+  let rvLevel = 'week'; // 計画画面：week / month / year
+  let rvMode = new Date().getDay() === 0 ? 'review' : 'plan'; // 計画 / 振り返り（日曜は振り返りから）
   let rvAnchor = LP.today(); // 振り返り画面で表示中の期間に含まれる日
 
   const toast = (m) => {
@@ -38,7 +39,7 @@
   const habitMark = (hid, d = cur) => (LP.get('habitLogs', `${d}:${hid}`) || {}).mark || 0;
 
   // 週・月の最重点（plans に1件ずつ）
-  const periodKey = (level, d) => (level === 'week' ? LP.weekKey(d, LP.setting('weekStart')) : LP.monthKey(d));
+  const periodKey = (level, d) => (level === 'week' ? LP.weekKey(d, LP.setting('weekStart')) : level === 'year' ? LP.yearKey(d) : LP.monthKey(d));
   const periodFocus = (level, key) => (LP.get('plans', `${level}:${key}:focus`) || {}).text || '';
   const setPeriodFocus = (level, key, text) => LP.upsert('plans', `${level}:${key}:focus`, { level, period: key, kind: 'focus', text });
 
@@ -335,11 +336,28 @@ ${todayMoneySection()}
     };
   }
 
+  function planHead(level, title, sub, isCur, word) {
+    return `
+<header>
+  <div class="seg" style="margin-top:0">${[['week', '週'], ['month', '月'], ['year', '年']].map(([v, n]) => `<button class="${level === v ? 'on' : ''}" data-act="rvLevel" data-v="${v}">${n}</button>`).join('')}</div>
+  <div class="dnav">
+    <button class="ar" data-act="rvMove" data-n="-1" aria-label="前の${word}">‹</button>
+    <h1 class="n" style="font-size:28px">${title}</h1>
+    <button class="ar" data-act="rvMove" data-n="1" aria-label="次の${word}">›</button>
+  </div>
+  <div class="dsub"><span>${sub}</span>${isCur ? '' : `<button data-act="rvNow">今${word}へ</button>`}</div>
+  ${level === 'year' ? '' : `<div class="seg"><button class="${rvMode === 'plan' ? 'on' : ''}" data-act="rvMode" data-v="plan">計画</button><button class="${rvMode === 'review' ? 'on' : ''}" data-act="rvMode" data-v="review">振り返り</button></div>`}
+</header>`;
+  }
+  function renderPlanHead(level, key, title, sub, isCur, word, body) {
+    view.innerHTML = planHead(level, title, sub, isCur, word) + body;
+  }
+
   function renderReview() {
     const level = rvLevel;
     const key = periodKey(level, rvAnchor);
+    if (level === 'year') return renderPlanHead(level, key, `${key}年`, `${key}年・${+key - LP.setting('birthYear')}歳`, LP.yearKey(LP.today()) === key, '年', LP.planBody(level, key));
     const dates = periodDates(level, key);
-    const S = periodStats(dates);
     const nextKey = periodKey(level, level === 'week' ? LP.addDays(key, 7) : LP.addDays(dates[dates.length - 1], 1));
     const R = LP.get('reviews', `${level}:${key}`) || {};
     const ans = R.answers || {};
@@ -347,21 +365,15 @@ ${todayMoneySection()}
     const word = level === 'week' ? '週' : '月';
     const md = (d) => { const x = LP.parseYmd(d); return `${x.getMonth() + 1}/${x.getDate()}`; };
     const title = level === 'week' ? `${md(dates[0])}〜${md(dates[6])}` : `${key.slice(0, 4)}年${+key.slice(5)}月`;
+    const sub = `${isCur ? `今${word}` : ''}${level === 'week' ? '・月曜はじまり' : ''}`;
+    if (rvMode === 'plan') return renderPlanHead(level, key, title, sub, isCur, word, LP.planBody(level, key, dates));
+    const S = periodStats(dates);
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
     const bar = (p, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.min(100, p)}%"></i></div>`;
     const needs = ['生存', '愛と所属', '力', '自由', '楽しみ'];
     const needMax = Math.max(1, ...needs.map((n) => S.byNeed[n] || 0));
 
-    view.innerHTML = `
-<header>
-  <div class="seg" style="margin-top:0"><button class="${level === 'week' ? 'on' : ''}" data-act="rvLevel" data-v="week">週</button><button class="${level === 'month' ? 'on' : ''}" data-act="rvLevel" data-v="month">月</button></div>
-  <div class="dnav">
-    <button class="ar" data-act="rvMove" data-n="-1" aria-label="前の${word}">‹</button>
-    <h1 class="n" style="font-size:28px">${title}</h1>
-    <button class="ar" data-act="rvMove" data-n="1" aria-label="次の${word}">›</button>
-  </div>
-  <div class="dsub"><span>${isCur ? `今${word}` : ''}${level === 'week' ? '・月曜はじまり' : ''}</span>${isCur ? '' : `<button data-act="rvNow">今${word}へ</button>`}</div>
-</header>
+    view.innerHTML = planHead(level, title, sub, isCur, word) + `
 
 <section class="focus">
   <h2>今${word}の最重点</h2>
@@ -784,7 +796,7 @@ ${cats.length ? `<section>
   function render() {
     document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
     if (screens[tab]) screens[tab].render();
-    else if (tab === 'review') renderReview();
+    else if (tab === 'plan') renderReview();
     else if (tab === 'money') renderMoney();
     else if (tab === 'settings') renderSettings();
     else { renderToday(); syncCalendar(cur); }
@@ -792,7 +804,8 @@ ${cats.length ? `<section>
   function route() {
     let h = location.hash.slice(1);
     if (h === 'goals') h = 'vision'; // 旧「理念・目標」タブ
-    tab = ['today', 'review', 'money', 'settings', ...Object.keys(screens)].includes(h) ? h : 'today';
+    if (h === 'review') h = 'plan'; // 旧「振り返り」タブ
+    tab = ['today', 'plan', 'money', 'settings', ...Object.keys(screens)].includes(h) ? h : 'today';
     render();
     window.scrollTo(0, 0);
   }
@@ -919,10 +932,12 @@ ${cats.length ? `<section>
     rvMove: (el) => {
       const n = +el.dataset.n;
       if (rvLevel === 'week') rvAnchor = LP.addDays(rvAnchor, 7 * n);
+      else if (rvLevel === 'year') rvAnchor = `${+LP.yearKey(rvAnchor) + n}-01-01`;
       else { const d = LP.parseYmd(LP.monthKey(rvAnchor) + '-01'); d.setMonth(d.getMonth() + n); rvAnchor = LP.ymd(d); }
       render();
     },
     rvNow: () => { rvAnchor = LP.today(); render(); },
+    rvMode: (el) => { rvMode = el.dataset.v; render(); },
     openDay: (el) => { cur = el.dataset.d; location.hash = '#today'; },
     // 理念・目標
     edition: (el) => { LP.setSetting('edition', el.dataset.v); render(); },
@@ -1029,7 +1044,7 @@ ${cats.length ? `<section>
 
   // 別ファイルの画面から使う道具
   LP.ui = {
-    $, esc, toast, render, closeSheet, edition, editions, principle, goalText,
+    $, esc, toast, render, closeSheet, periodFocus, periodKey, periodDates, calOn, pushBlockToCalendar, edition, editions, principle, goalText,
     view: () => view,
     cur: () => cur,
     openSheet: (html) => { $('sheetIn').innerHTML = html; $('sheetIn').dataset.id = ''; $('sheet').classList.add('open'); },
