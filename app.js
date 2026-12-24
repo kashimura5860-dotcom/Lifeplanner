@@ -276,8 +276,8 @@ ${todayMoneySection()}
       <label class="fl" for="bT">内容</label>
       <input class="fld" id="bT" value="${esc(b ? b.title : '')}" placeholder="${plan ? '例：営業会議' : '例：会議（30分延長）'}">
       <div class="two">
-        <div><label class="fl" for="bS">開始</label><input class="fld n" id="bS" type="time" step="300" value="${start}"></div>
-        <div><label class="fl" for="bE">終了</label><input class="fld n" id="bE" type="time" step="300" value="${end}"></div>
+        <div><label class="fl" for="bS-h">開始</label>${LP.timePick('bS', start)}</div>
+        <div><label class="fl" for="bE-h">終了</label>${LP.timePick('bE', end, { allow24: true })}</div>
       </div>
       <label class="fl" for="bA">分野</label>
       <select class="fld" id="bA"><option value="">なし</option>${LP.AREAS.map((a) => `<option value="${a.id}" ${b && b.areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select>
@@ -836,7 +836,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.1 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.2 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- 画面切り替え ----------
@@ -892,7 +892,7 @@ ${cats.length ? `<section>
       const s = $('sheetIn');
       const title = $('bT').value.trim();
       if (!title) return $('bT').focus();
-      let st = $('bS').value, en = $('bE').value;
+      let st = LP.timeVal('bS'), en = LP.timeVal('bE');
       if (!st || !en) return toast('時刻を入れてください');
       if (en === '00:00') en = '24:00';
       if (LP.toMin(en) <= LP.toMin(st)) return toast('終了は開始より後にしてください');

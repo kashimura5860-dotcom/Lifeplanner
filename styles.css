@@ -259,3 +259,4 @@ body[data-tab=settings] .fab{display:none}
 .lcard .act{color:var(--acc);font-weight:600}
 .lcard .tg{font-size:12px}
 .blk.a::after{content:"";position:absolute;right:5px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--sub)}
+.tp{display:grid;grid-template-columns:1fr 1fr;gap:4px}.tp .fld{padding:0 6px}
