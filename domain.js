@@ -126,6 +126,20 @@
     min = Math.max(0, Math.min(24 * 60, Math.round(min)));
     return `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
   };
+  /** 時刻の入力：時と分（15分刻み）の2つの選択肢。iPhoneの標準の時刻入力は刻みを指定できないため */
+  LP.timePick = (id, value, opts = {}) => {
+    const [h, m] = String(value || '07:00').split(':').map(Number);
+    const maxH = opts.allow24 ? 24 : 23;
+    const mins = [0, 15, 30, 45];
+    if (!mins.includes(m)) mins.push(m), mins.sort((a, b) => a - b); // 取り込んだ予定などの半端な分はそのまま残す
+    return `<span class="tp"><select class="fld n" id="${id}-h" aria-label="時">${Array.from({ length: maxH + 1 }, (_, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${i}時</option>`).join('')}</select><select class="fld n" id="${id}-m" aria-label="分">${mins.map((x) => `<option value="${x}" ${x === m ? 'selected' : ''}>${pad(x)}分</option>`).join('')}</select></span>`;
+  };
+  LP.timeVal = (id) => {
+    const h = document.getElementById(id + '-h'), m = document.getElementById(id + '-m');
+    if (!h || !m) return '';
+    const hh = +h.value;
+    return `${pad(hh)}:${hh === 24 ? '00' : pad(+m.value)}`;
+  };
   LP.fmtDur = (min) => {
     const h = Math.floor(min / 60), m = min % 60;
     return h ? (m ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;

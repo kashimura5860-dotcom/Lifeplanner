@@ -202,7 +202,7 @@ ${fam.length ? `<div class="meta" style="margin-top:12px"><span class="chip">自
       <h3>「${esc(q.text)}」を予定に入れる</h3>
       <label class="fl" for="pD">日</label>
       <select class="fld" id="pD">${ds.map((d) => `<option value="${d}" ${d === def ? 'selected' : ''}>${md(d)}（${LP.WD[LP.parseYmd(d).getDay()]}）</option>`).join('')}</select>
-      <div class="two"><div><label class="fl" for="pS">開始</label><input class="fld n" id="pS" type="time" step="900" value="07:00"></div>
+      <div class="two"><div><label class="fl" for="pS-h">開始</label>${LP.timePick('pS', '07:00')}</div>
       <div><label class="fl" for="pM">所要（分）</label><input class="fld n" id="pM" type="number" inputmode="numeric" step="15" value="${q.minutes || 60}"></div></div>
       ${calOn() ? `<label class="sw"><input type="checkbox" id="pG" checked> Googleカレンダーにも入れる</label>` : ''}
       <div class="row"><button class="btn pri" data-act="q2DoPlace" data-id="${id}">入れる</button><button class="btn" data-act="closeSheet">閉じる</button></div>`);
@@ -264,7 +264,7 @@ ${fam.length ? `<div class="meta" style="margin-top:12px"><span class="chip">自
     q2Place: (el) => placeSheet(el.dataset.id),
     q2DoPlace: (el) => {
       const q = LP.get('plans', el.dataset.id);
-      const date = $('pD').value, start = $('pS').value, m = Math.max(15, +$('pM').value || 60);
+      const date = $('pD').value, start = LP.timeVal('pS'), m = Math.max(15, +$('pM').value || 60);
       if (!start) return U().toast('開始時刻を入れてください');
       const end = LP.toHHMM(Math.min(24 * 60, LP.toMin(start) + m));
       const b = LP.add('blocks', { date, lane: 'plan', title: q.text, start, end, areaId: q.areaId, isFocus: false, planId: null, fromPlan: q.id });
