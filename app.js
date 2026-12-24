@@ -89,7 +89,7 @@
     const D = day();
     const dt = LP.parseYmd(cur);
     const isToday = cur === LP.today();
-    const age = dt.getFullYear() - LP.setting('birthYear');
+    const age = LP.ageOn(cur);
     const motto = principle('motto'), purpose = principle('purpose'), decl = principle('declaration');
     const T = todos();
     const done = T.filter((t) => t.done).length;
@@ -396,7 +396,7 @@ ${todayMoneySection()}
   function renderReview() {
     const level = rvLevel;
     const key = periodKey(level, rvAnchor);
-    if (level === 'year') return renderPlanHead(level, key, `${key}年`, `${key}年・${+key - LP.setting('birthYear')}歳`, LP.yearKey(LP.today()) === key, '年', LP.planBody(level, key));
+    if (level === 'year') return renderPlanHead(level, key, `${key}年`, `${key}年・${LP.ageInYear(key)}歳になる年`, LP.yearKey(LP.today()) === key, '年', LP.planBody(level, key));
     const dates = periodDates(level, key);
     const nextKey = periodKey(level, level === 'week' ? LP.addDays(key, 7) : LP.addDays(dates[dates.length - 1], 1));
     const R = LP.get('reviews', `${level}:${key}`) || {};
@@ -799,6 +799,9 @@ ${cats.length ? `<section>
 <section>
   <h2>週の始まり</h2>
   <div class="seg l"><button class="${ws === 1 ? 'on' : ''}" data-act="weekStart" data-v="1">月曜</button><button class="${ws === 0 ? 'on' : ''}" data-act="weekStart" data-v="0">日曜</button></div>
+  <h2 style="margin-top:16px">生年月日</h2>
+  <input class="fld n" type="date" data-in="birthDate" value="${esc(LP.setting('birthDate') || '')}" aria-label="生年月日">
+  <p class="hint">年齢の表示に使います。このiPhoneの中だけに保存されます。</p>
   <h2 style="margin-top:16px">タイムラインの開始</h2>
   <select class="fld" data-in="dayStart">${[4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${LP.setting('dayStartHour') === h ? 'selected' : ''}>${h}時から</option>`).join('')}</select>
 </section>
@@ -837,7 +840,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.3 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.4 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1159,6 +1162,7 @@ ${cats.length ? `<section>
     const el = ev.target;
     if (el.dataset.in === 'focusArea') { saveDay({ focus: Object.assign({}, day().focus, { areaId: el.value || null }) }); }
     else if (el.dataset.in === 'calendarOn' || el.dataset.in === 'zaimOn') { LP.setSetting(el.dataset.in, el.checked); toast(el.checked ? 'オンにしました' : 'オフにしました'); if (el.checked) el.dataset.in === 'zaimOn' ? syncZaim(true) : syncCalendar(LP.today(), true); }
+    else if (el.dataset.in === 'birthDate') { LP.setSetting('birthDate', el.value || null); toast('生年月日を保存しました'); }
     else if (el.dataset.in === 'dayStart') { LP.setSetting('dayStartHour', +el.value); toast('変更しました'); }
     else if (el.id === 'fileIn' && el.files[0]) {
       try {
@@ -1202,6 +1206,20 @@ ${cats.length ? `<section>
   });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // 新しい版が届いたら知らせる（初回の登録では出さない）
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || document.getElementById('upd')) return;
+      const b = document.createElement('button');
+      b.id = 'upd';
+      b.className = 'upd';
+      b.textContent = '新しい版が届きました。タップして更新';
+      b.onclick = () => location.reload();
+      document.body.appendChild(b);
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // ホーム画面のアプリは開きっぱなしになりやすいので、画面に戻るたびに新しい版を確かめる
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
   }
 })();

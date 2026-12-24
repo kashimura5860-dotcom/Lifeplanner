@@ -7,7 +7,7 @@
 
   const items = (kind) =>
     LP.all('lists', (r) => r.kind === kind).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)));
-  const ageAt = (y) => y - LP.setting('birthYear');
+  const ageAt = (y) => LP.ageInYear(y); // その年に迎える年齢
   const thisYear = () => +LP.today().slice(0, 4);
   const nl = (s) => U().esc(s).replace(/\n/g, '<br>');
   const nextOrder = (kind) => items(kind).reduce((m, r) => Math.max(m, r.order ?? 0), -1) + 1;
@@ -119,7 +119,7 @@
 </section>
 
 <section id="vHist">
-  <h2>自分100年史<em>${ty}年・${ageAt(ty)}歳</em></h2>
+  <h2>自分100年史<em>いま ${LP.ageOn(LP.today())}歳</em></h2>
   ${fam.length ? `<div class="meta">${fam.map((f) => `<button class="chip" data-act="lsEdit" data-id="${f.id}">${esc(f.text)}${f.birthYear ? ` ${ty - f.birthYear}歳` : ''}</button>`).join('')}</div>` : ''}
   <ul class="hist">
     ${(() => {

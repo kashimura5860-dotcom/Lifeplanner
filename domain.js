@@ -115,6 +115,21 @@
     return LP.ymd(d);
   };
   LP.monthKey = (s) => s.slice(0, 7);
+
+  // ---------- 年齢 ----------
+  // 生年月日（設定 birthDate）は端末内だけに持つ。未設定なら旧設定の birthYear を使う
+  const birthYearOf = () => {
+    const bd = LP.setting('birthDate');
+    return bd ? +bd.slice(0, 4) : LP.setting('birthYear');
+  };
+  /** その年に迎える年齢（年だけの表示：100年史・年間計画など） */
+  LP.ageInYear = (y) => +y - birthYearOf();
+  /** その日の満年齢（誕生日で1つ上がる） */
+  LP.ageOn = (d) => {
+    const bd = LP.setting('birthDate');
+    if (!bd) return +d.slice(0, 4) - LP.setting('birthYear');
+    return +d.slice(0, 4) - +bd.slice(0, 4) - (d.slice(5) < bd.slice(5) ? 1 : 0);
+  };
   LP.yearKey = (s) => s.slice(0, 4);
 
   LP.toMin = (hhmm) => {
