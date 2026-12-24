@@ -5,7 +5,7 @@
 (function () {
   const LP = (window.LP = window.LP || {});
 
-  LP.SCHEMA_VERSION = 3; // 2: reviews 3: assets
+  LP.SCHEMA_VERSION = 4; // 2: reviews 3: assets 4: lists
   LP.DB_NAME = 'lifeplanner';
 
   // データの種類（ストア）。docs/data-model.md に各項目の説明あり
@@ -24,6 +24,7 @@
     'learnings',  // 学びメモ
     'assets',     // 資産の記録（月ごと。id = YYYY-MM）
     'reviews',    // 週・月の振り返り（id = week:週の初日 / month:YYYY-MM）
+    'lists',      // ビジョンの一覧（100年史・家族・やりたいこと・長所・勝利・マンダラ）
   ];
 
   const mem = {};

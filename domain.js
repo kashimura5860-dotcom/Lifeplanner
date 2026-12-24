@@ -30,7 +30,21 @@
     { id: 'value_sunao', name: '理念：素直', rows: 2 },
     { id: 'value_seijitsu', name: '理念：誠実', rows: 2 },
     { id: 'value_ai', name: '理念：愛', rows: 2 },
+    { id: 'reasons', name: '成功すべき理由', rows: 4 },
+    { id: 'life', name: '望む生活', rows: 2 },
+    { id: 'job', name: '望む仕事', rows: 2 },
+    { id: 'contract', name: '自分自身との契約書「私の目標」', rows: 3 },
   ];
+
+  // ビジョン画面の一覧（store lists の kind）
+  LP.LIST_KINDS = {
+    history: { name: '自分100年史', unit: '件' },
+    family: { name: '家族', unit: '人' },
+    wish: { name: 'やりたいこと100', unit: '件' },
+    strength: { name: '長所カード', unit: '枚' },
+    win: { name: '勝利リスト', unit: '件' },
+    mandala: { name: '思考拡張シート', unit: '' },
+  };
 
   // 夜の振り返り「心」：理念4つ（松下式の自己観照）
   LP.HEART = [
@@ -54,6 +68,26 @@
     ['楽しみ', 'hobby'],
     ['ベストを尽くす', 'work'],
     ['振り返り', 'growth'],
+  ];
+
+  // 食事バランス：手帳の4群×朝昼夜
+  LP.FOOD_GROUPS = [
+    { id: 'staple', name: '主食' },
+    { id: 'veg', name: '野菜' },
+    { id: 'protein', name: '肉魚乳' },
+    { id: 'fruit', name: '果物' },
+  ];
+  LP.MEALS = [
+    { id: 'am', name: '朝' },
+    { id: 'noon', name: '昼' },
+    { id: 'pm', name: '夜' },
+  ];
+  // セルフカウンセリング4問（選択理論）
+  LP.COUNSEL = [
+    { id: 'want', q: '自分は何を求めているのか？' },
+    { id: 'doing', q: 'そのために今、何をしているのか？' },
+    { id: 'effective', q: 'それは効果的か？' },
+    { id: 'better', q: 'もっと良い方法はないか？考えて、実行してみよう' },
   ];
 
   LP.MARKS = ['', '○', '△', '×']; // 0=未記入 1=○ 2=△ 3=×

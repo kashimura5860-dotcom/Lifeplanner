@@ -1,4 +1,4 @@
-# データ設計（v0.4）
+# データ設計（v0.5）
 
 アプリの中身が変わっても、iPhoneアプリ（SwiftUI）に移っても、この形のまま持っていけることを目標にした設計です。
 
@@ -34,9 +34,9 @@
 | ストア | id | 主な項目 |
 |---|---|---|
 | settings | 設定名 | `value`（weekStart=1 月曜、dayStartHour、edition、birthYear、lastBackupAt、inboxUrl、inboxToken、inboxSince、assetTargets、hourlyValue） |
-| principles | `年版:種類` 例 `2027:purpose` | `edition`, `kind`（motto/purpose/vision/declaration/value_*）, `text` |
+| principles | `年版:種類` 例 `2027:purpose` | `edition`, `kind`（motto/purpose/vision/declaration/value_*/reasons/life/job/contract）, `text` |
 | goals | `年版:分野:期間` 例 `2027:wealth:short` | `edition`, `areaId`, `horizon`（short/mid/long）, `text`（後で `metric`, `target`, `due` を足す） |
-| plans | ランダム（週・月の最重点は `week:週の初日:focus` / `month:YYYY-MM:focus`） | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/theme/event）, `areaId`, `goalId`, `text` |
+| plans | ランダム。決まった形：`week:週の初日:focus`・`:goal`・`:need:survival|love|power|freedom|fun` / `month:YYYY-MM:focus`・`:goal` / `year:YYYY:focus`・`:check10` | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/goal/need/q2 第2領域/event 大きな予定/theme テーマ×日/row 年間行動計画/check10）, `text`, `areaId`。q2 は `minutes`・`blockId`（入れた予定）、event は `date`、theme は `from`・`to`（日）・`isFocus`、row は `theme`・`image`・`point`・`fromM`・`toM`・`isFocus`、check10 は `checks{0..9}` |
 | days | 日付 | `focus{text, areaId, goalId}`, `declRead{am, pm}`, `review{score, cause, nextMove, heart{gratitude,sunao,seijitsu,ai}, thanks}`, `voiceNote` |
 | todos | ランダム | `date`, `priority`（A1〜C3）, `text`, `minutes`, `done`, `doneAt`, `areaId`, `carriedFrom`, `fromReview` |
 | blocks | ランダム | `date`, `lane`（plan/result）, `start`, `end`, `title`, `areaId`, `isFocus`, `planId`（結果が対応する予定）, `location`, `calendar`。Googleカレンダーの予定は `source.kind = gcal`、`externalId` = 予定ID@開始時刻 |
@@ -46,6 +46,7 @@
 | assets | `YYYY-MM` | `month`, `items{cash, invest, ownStock, other, debt}`（円）, `total` |
 | health | ランダム | `date`, `metric`（weight/bodyFat/steps/sleep/workout/wake）, `value`, `unit`, `source` |
 | reviews | `week:週の初日` / `month:YYYY-MM` | `level`, `period`, `answers`（週：good/bad/waste/nextGoal、月：achieve/effective/ineffective/redo/nextMonth） |
+| lists | ランダム（マンダラは `mandala:main` / `mandala:0`〜`7`） | `kind`（history 100年史 / family 家族 / wish やりたいこと / strength 長所 / win 勝利 / mandala 思考拡張シート）, `text`, `order`。history は `year`、family は `birthYear`、wish は `done`・`doneAt`、win は `date`、mandala は `center`・`cells[8]`。年版は持たない |
 | learnings | ランダム | `date`, `title`, `origin`（研修名・書名など）, `body`, `summary`, `actions`, `areaIds`, `tags` |
 
 ## 3. 時間の単位

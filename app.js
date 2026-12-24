@@ -7,7 +7,12 @@
 
   let cur = LP.today(); // 表示中の日
   let tab = 'today';
-  let rvLevel = 'week'; // 振り返り画面：week / month
+  // 別ファイルの画面（vision.js など）は LP.screens・LP.acts・LP.onInput に登録する
+  const screens = (LP.screens = LP.screens || {});
+  LP.acts = LP.acts || {};
+  LP.onInput = LP.onInput || {};
+  let rvLevel = 'week'; // 計画画面：week / month / year
+  let rvMode = new Date().getDay() === 0 ? 'review' : 'plan'; // 計画 / 振り返り（日曜は振り返りから）
   let rvAnchor = LP.today(); // 振り返り画面で表示中の期間に含まれる日
 
   const toast = (m) => {
@@ -34,7 +39,7 @@
   const habitMark = (hid, d = cur) => (LP.get('habitLogs', `${d}:${hid}`) || {}).mark || 0;
 
   // 週・月の最重点（plans に1件ずつ）
-  const periodKey = (level, d) => (level === 'week' ? LP.weekKey(d, LP.setting('weekStart')) : LP.monthKey(d));
+  const periodKey = (level, d) => (level === 'week' ? LP.weekKey(d, LP.setting('weekStart')) : level === 'year' ? LP.yearKey(d) : LP.monthKey(d));
   const periodFocus = (level, key) => (LP.get('plans', `${level}:${key}:focus`) || {}).text || '';
   const setPeriodFocus = (level, key, text) => LP.upsert('plans', `${level}:${key}:focus`, { level, period: key, kind: 'focus', text });
 
@@ -120,7 +125,7 @@
   <div class="dsub n"><span>${dt.getFullYear()}年・${age}歳</span>${isToday ? '' : '<button data-act="goToday">今日へ戻る</button>'}</div>
   <div class="seg"><button data-act="jump" data-to="sFocus">朝のプライムタイム</button><button data-act="jump" data-to="sReview">夜のプライムタイム</button></div>
 </header>
-${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「理念・目標」で入力してください。</div>` : ''}
+${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「ビジョン」→「直す」で入力してください。</div>` : ''}
 ${needBk ? `<div class="banner">最後のバックアップから1週間以上たっています。「設定」→「バックアップを保存」をおすすめします。</div>` : ''}
 
 <section class="focus" id="sFocus">
@@ -132,6 +137,7 @@ ${needBk ? `<div class="banner">最後のバックアップから1週間以上�
     <option value="">分野を選ぶ</option>
     ${LP.AREAS.map((a) => `<option value="${a.id}" ${(D.focus || {}).areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}
   </select>
+  <button class="link" style="color:#fff;display:block;margin-top:4px" data-act="counsel">迷ったら：セルフカウンセリング4問${D.counsel && Object.values(D.counsel).some(Boolean) ? '（記入あり）' : ''}</button>
 </section>
 
 ${decl ? `<section class="decl">
@@ -143,6 +149,7 @@ ${decl ? `<section class="decl">
     <button class="btn ${D.declRead && D.declRead.pm ? 'on' : ''}" data-act="read" data-k="pm">${D.declRead && D.declRead.pm ? '✓ ' : ''}夜に読んだ</button>
   </div>
 </section>` : ''}
+${LP.reflectCard ? LP.reflectCard(cur) : ''}
 
 <section>
   <h2>ToDo<em>${done}/${T.length} 完了</em></h2>
@@ -182,6 +189,8 @@ ${decl ? `<section class="decl">
   <p class="hint">タップで ○ → △ → × → 空 の順に変わります。</p>
 </section>
 
+${mealSection(D)}
+
 ${todayMoneySection()}
 
 <section class="rv" id="sReview">
@@ -217,6 +226,31 @@ ${todayMoneySection()}
       const v = habitMark(h.id);
       return `<button class="s${v}" data-act="habit" data-id="${h.id}"><span class="m">${LP.MARKS[v]}</span>${esc(h.name)}</button>`;
     }
+  }
+
+  // ---------- 食事バランス（4群×朝昼夜） ----------
+  function mealSection(D) {
+    const M = D.meals || {};
+    const n = LP.MEALS.reduce((s, m) => s + LP.FOOD_GROUPS.filter((g) => (M[m.id] || {})[g.id]).length, 0);
+    return `<section>
+  <h2>食事バランス<em class="n">${n}/12</em></h2>
+  <div class="meal">
+    <span></span>${LP.FOOD_GROUPS.map((g) => `<span class="hd">${g.name}</span>`).join('')}
+    ${LP.MEALS.map((m) => `<span class="hd l">${m.name}</span>${LP.FOOD_GROUPS.map((g) => { const on = (M[m.id] || {})[g.id];
+      return `<button class="${on ? 'on' : ''}" data-act="meal" data-m="${m.id}" data-g="${g.id}" aria-label="${m.name}の${g.name}" aria-pressed="${on ? 'true' : 'false'}">${on ? '●' : ''}</button>`; }).join('')}`).join('')}
+  </div>
+  <p class="hint">食べた群をタップ。カロリーではなくバランスを見ます。</p>
+</section>`;
+  }
+
+  function openCounselSheet() {
+    const C = day().counsel || {};
+    $('sheetIn').innerHTML = `
+      <h3>セルフカウンセリング4問</h3>
+      <p class="hint" style="margin:0 0 4px">迷ったとき、気持ちが乱れたときに。</p>
+      ${LP.COUNSEL.map((q, i) => `<label class="fl" for="cs-${q.id}">${i + 1}. ${q.q}</label><textarea class="t" id="cs-${q.id}" data-cs="${q.id}" rows="2">${esc(C[q.id])}</textarea>`).join('')}
+      <div class="row"><button class="btn pri" data-act="closeSheet">閉じる（自動で保存）</button></div>`;
+    $('sheet').classList.add('open');
   }
 
   // ---------- 予定・結果の入力シート ----------
@@ -330,11 +364,28 @@ ${todayMoneySection()}
     };
   }
 
+  function planHead(level, title, sub, isCur, word) {
+    return `
+<header>
+  <div class="seg" style="margin-top:0">${[['week', '週'], ['month', '月'], ['year', '年']].map(([v, n]) => `<button class="${level === v ? 'on' : ''}" data-act="rvLevel" data-v="${v}">${n}</button>`).join('')}</div>
+  <div class="dnav">
+    <button class="ar" data-act="rvMove" data-n="-1" aria-label="前の${word}">‹</button>
+    <h1 class="n" style="font-size:28px">${title}</h1>
+    <button class="ar" data-act="rvMove" data-n="1" aria-label="次の${word}">›</button>
+  </div>
+  <div class="dsub"><span>${sub}</span>${isCur ? '' : `<button data-act="rvNow">今${word}へ</button>`}</div>
+  ${level === 'year' ? '' : `<div class="seg"><button class="${rvMode === 'plan' ? 'on' : ''}" data-act="rvMode" data-v="plan">計画</button><button class="${rvMode === 'review' ? 'on' : ''}" data-act="rvMode" data-v="review">振り返り</button></div>`}
+</header>`;
+  }
+  function renderPlanHead(level, key, title, sub, isCur, word, body) {
+    view.innerHTML = planHead(level, title, sub, isCur, word) + body;
+  }
+
   function renderReview() {
     const level = rvLevel;
     const key = periodKey(level, rvAnchor);
+    if (level === 'year') return renderPlanHead(level, key, `${key}年`, `${key}年・${+key - LP.setting('birthYear')}歳`, LP.yearKey(LP.today()) === key, '年', LP.planBody(level, key));
     const dates = periodDates(level, key);
-    const S = periodStats(dates);
     const nextKey = periodKey(level, level === 'week' ? LP.addDays(key, 7) : LP.addDays(dates[dates.length - 1], 1));
     const R = LP.get('reviews', `${level}:${key}`) || {};
     const ans = R.answers || {};
@@ -342,21 +393,15 @@ ${todayMoneySection()}
     const word = level === 'week' ? '週' : '月';
     const md = (d) => { const x = LP.parseYmd(d); return `${x.getMonth() + 1}/${x.getDate()}`; };
     const title = level === 'week' ? `${md(dates[0])}〜${md(dates[6])}` : `${key.slice(0, 4)}年${+key.slice(5)}月`;
+    const sub = `${isCur ? `今${word}` : ''}${level === 'week' ? '・月曜はじまり' : ''}`;
+    if (rvMode === 'plan') return renderPlanHead(level, key, title, sub, isCur, word, LP.planBody(level, key, dates));
+    const S = periodStats(dates);
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
     const bar = (p, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.min(100, p)}%"></i></div>`;
     const needs = ['生存', '愛と所属', '力', '自由', '楽しみ'];
     const needMax = Math.max(1, ...needs.map((n) => S.byNeed[n] || 0));
 
-    view.innerHTML = `
-<header>
-  <div class="seg" style="margin-top:0"><button class="${level === 'week' ? 'on' : ''}" data-act="rvLevel" data-v="week">週</button><button class="${level === 'month' ? 'on' : ''}" data-act="rvLevel" data-v="month">月</button></div>
-  <div class="dnav">
-    <button class="ar" data-act="rvMove" data-n="-1" aria-label="前の${word}">‹</button>
-    <h1 class="n" style="font-size:28px">${title}</h1>
-    <button class="ar" data-act="rvMove" data-n="1" aria-label="次の${word}">›</button>
-  </div>
-  <div class="dsub"><span>${isCur ? `今${word}` : ''}${level === 'week' ? '・月曜はじまり' : ''}</span>${isCur ? '' : `<button data-act="rvNow">今${word}へ</button>`}</div>
-</header>
+    view.innerHTML = planHead(level, title, sub, isCur, word) + `
 
 <section class="focus">
   <h2>今${word}の最重点</h2>
@@ -732,31 +777,6 @@ ${cats.length ? `<section>
     return [...s].sort().reverse();
   }
 
-  function renderGoals() {
-    const ed = edition();
-    const eds = editions();
-    view.innerHTML = `
-<header><div class="dnav"><h1>理念・目標</h1></div>
-  <div class="seg">${eds.map((e) => `<button class="${e === ed ? 'on' : ''}" data-act="edition" data-v="${e}">${e}年版</button>`).join('')}</div>
-</header>
-<section>
-  <h2>理念・ビジョン<em>${ed}年版</em></h2>
-  ${LP.PRINCIPLE_KINDS.map((k) => `<label class="fl" for="p-${k.id}">${k.name}</label><textarea class="t" id="p-${k.id}" rows="${k.rows}" data-pin="${k.id}">${esc(principle(k.id, ed))}</textarea>`).join('')}
-</section>
-<section>
-  <h2>7分野の目標<em>短期1年・中期1〜5年・長期5年以上</em></h2>
-  ${LP.AREAS.map((a) => `<div class="area"><h3>${a.name}<span>${a.need}</span></h3>
-    ${LP.HORIZONS.map((h) => `<label class="fl" for="g-${a.id}-${h.id}">${h.name}</label><textarea class="t" id="g-${a.id}-${h.id}" rows="2" data-gin="${a.id}:${h.id}">${esc(goalText(a.id, h.id, ed))}</textarea>`).join('')}
-  </div>`).join('')}
-</section>
-<section>
-  <h2>新しい年版を作る</h2>
-  <p class="hint" style="margin:0 0 8px">いまの${ed}年版を写して、次の年の版を作ります。古い版はそのまま残ります。</p>
-  <div class="row"><input class="fld n" id="newEd" inputmode="numeric" value="${+ed + 1}" style="flex:1"><button class="btn pri" data-act="newEdition">作る</button></div>
-</section>
-<p class="hint" style="text-align:center;margin-top:16px">入力した内容は自動で保存されます。</p>`;
-  }
-
   // ---------- 設定 ----------
   function renderSettings() {
     const c = LP.counts();
@@ -782,6 +802,10 @@ ${cats.length ? `<section>
   <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
+  <h2>朝・夜・日曜の合図</h2>
+  <p class="hint" style="margin:0">リマインダーで7:00・23:30・日曜21:00に合図を出し、ホーム画面のアイコンから開きます（Safariで開くとデータが別になります）。手順：docs/notify-setup.md</p>
+</section>
+<section>
   <h2>バックアップ<em>${lastBk ? '前回 ' + new Date(lastBk).toLocaleDateString('ja-JP') : 'まだ保存していません'}</em></h2>
   <p class="hint" style="margin:0 0 8px">データはこのiPhoneの中だけにあります。週1回「保存」して、ファイルアプリやiCloud Driveに置いてください。</p>
   <div class="row"><button class="btn pri" data-act="export">バックアップを保存</button></div>
@@ -790,28 +814,31 @@ ${cats.length ? `<section>
 </section>
 <section>
   <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
-  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧'], ['learnings', '学びメモ']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
 </section>
 <section>
   <h2>すべて消す</h2>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.4 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- 画面切り替え ----------
   function render() {
     document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === tab));
-    if (tab === 'goals') renderGoals();
-    else if (tab === 'review') renderReview();
+    document.body.dataset.tab = tab;
+    if (screens[tab]) screens[tab].render();
+    else if (tab === 'plan') renderReview();
     else if (tab === 'money') renderMoney();
     else if (tab === 'settings') renderSettings();
     else { renderToday(); syncCalendar(cur); }
   }
   function route() {
-    const h = location.hash.slice(1);
-    tab = ['today', 'review', 'money', 'goals', 'settings'].includes(h) ? h : 'today';
+    let h = location.hash.slice(1);
+    if (h === 'goals') h = 'vision'; // 旧「理念・目標」タブ
+    if (h === 'review') h = 'plan'; // 旧「振り返り」タブ
+    tab = ['today', 'plan', 'money', 'settings', ...Object.keys(screens)].includes(h) ? h : 'today';
     render();
     window.scrollTo(0, 0);
   }
@@ -877,6 +904,13 @@ ${cats.length ? `<section>
       LP.upsert('habitLogs', `${cur}:${id}`, { date: cur, habitId: id, mark: v });
       render();
     },
+    meal: (el) => {
+      const M = JSON.parse(JSON.stringify(day().meals || {}));
+      const m = (M[el.dataset.m] = M[el.dataset.m] || {});
+      m[el.dataset.g] = !m[el.dataset.g];
+      saveDay({ meals: M }); render();
+    },
+    counsel: () => openCounselSheet(),
     score: (el) => { const rv = Object.assign({}, day().review); rv.score = rv.score === +el.dataset.v ? null : +el.dataset.v; saveDay({ review: rv }); render(); },
     heart: (el) => { const rv = Object.assign({ heart: {} }, day().review); rv.heart = Object.assign({}, rv.heart); rv.heart[el.dataset.k] = ((rv.heart[el.dataset.k] || 0) + 1) % 4; saveDay({ review: rv }); render(); },
     moveToTomorrow: () => {
@@ -938,10 +972,12 @@ ${cats.length ? `<section>
     rvMove: (el) => {
       const n = +el.dataset.n;
       if (rvLevel === 'week') rvAnchor = LP.addDays(rvAnchor, 7 * n);
+      else if (rvLevel === 'year') rvAnchor = `${+LP.yearKey(rvAnchor) + n}-01-01`;
       else { const d = LP.parseYmd(LP.monthKey(rvAnchor) + '-01'); d.setMonth(d.getMonth() + n); rvAnchor = LP.ymd(d); }
       render();
     },
     rvNow: () => { rvAnchor = LP.today(); render(); },
+    rvMode: (el) => { rvMode = el.dataset.v; render(); },
     openDay: (el) => { cur = el.dataset.d; location.hash = '#today'; },
     // 理念・目標
     edition: (el) => { LP.setSetting('edition', el.dataset.v); render(); },
@@ -975,6 +1011,7 @@ ${cats.length ? `<section>
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]');
     if (el && act[el.dataset.act]) return act[el.dataset.act](el, ev);
+    if (el && LP.acts[el.dataset.act]) return LP.acts[el.dataset.act](el, ev);
     // タイムラインの空いている所をタップ → その時刻で追加
     const col = ev.target.closest('.col');
     if (col) {
@@ -992,8 +1029,10 @@ ${cats.length ? `<section>
   document.addEventListener('input', (ev) => {
     const el = ev.target;
     const k = el.dataset.in;
-    if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
+    if (el.dataset.lin) later('l' + el.dataset.lin, () => LP.onInput[el.dataset.lin.split(':')[0]](el));
+    else if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
     else if (k === 'cause' || k === 'nextMove' || k === 'thanks') later(k, () => saveDay({ review: Object.assign({}, day().review, { [k]: el.value }) }));
+    else if (el.dataset.cs) later('cs' + el.dataset.cs, () => saveDay({ counsel: Object.assign({}, day().counsel, { [el.dataset.cs]: el.value }) }));
     else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
     else if (k === 'inboxUrl' || k === 'inboxToken') later(k, () => LP.setSetting(k, el.value.trim()));
     else if (el.dataset.pf) {
@@ -1043,6 +1082,14 @@ ${cats.length ? `<section>
   });
 
   window.addEventListener('hashchange', route);
+
+  // 別ファイルの画面から使う道具
+  LP.ui = {
+    $, esc, toast, render, closeSheet, periodFocus, periodKey, periodDates, calOn, pushBlockToCalendar, edition, editions, principle, goalText,
+    view: () => view,
+    cur: () => cur,
+    openSheet: (html) => { $('sheetIn').innerHTML = html; $('sheetIn').dataset.id = ''; $('sheet').classList.add('open'); },
+  };
 
   LP.init().then(() => {
     ensureStandardHabits();
