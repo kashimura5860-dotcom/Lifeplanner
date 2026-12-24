@@ -152,7 +152,7 @@
     const nChk = Object.values(chk).filter(Boolean).length;
     const curM = LP.yearKey(LP.today()) === key ? +LP.today().slice(5, 7) : null;
     return `
-${fam.length ? `<div class="meta" style="margin-top:12px"><span class="chip">自分 ${+key - LP.setting('birthYear')}歳</span>${fam.map((f) => `<span class="chip">${esc(f.text)} ${+key - f.birthYear}歳</span>`).join('')}</div>` : ''}
+${fam.length ? `<div class="meta" style="margin-top:12px"><span class="chip">自分 ${LP.ageInYear(key)}歳</span>${fam.map((f) => `<span class="chip">${esc(f.text)} ${+key - f.birthYear}歳</span>`).join('')}</div>` : ''}
 <section class="focus">
   <h2>${key}年の最重点</h2>
   <textarea rows="2" data-pf="year:${key}" placeholder="この1年いちばん大事なこと">${esc(periodFocus('year', key))}</textarea>
