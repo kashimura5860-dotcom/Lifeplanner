@@ -110,7 +110,7 @@
       const a = LP.toMin(b.start) / 60, e = LP.toMin(b.end) / 60;
       return `top:calc(${a - H0} * var(--h) + 1px);height:calc(${Math.max(e - a, 0.25)} * var(--h) - 2px)`;
     };
-    const blk = (b, cls) => blk0(b, cls + (b.source.kind === 'gcal' ? ' g' : ''));
+    const blk = (b, cls) => blk0(b, cls + (b.source.kind === 'gcal' ? ' g' : b.source.kind === 'ical' ? ' a' : ''));
     const blk0 = (b, cls) =>
       `<button class="blk ${cls}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b>${b.start}–${b.end}</button>`;
 
@@ -171,7 +171,9 @@ ${LP.reflectCard ? LP.reflectCard(cur) : ''}
 
 <section id="sTl">
   <h2>予定と結果<em>${calOn() ? 'Googleカレンダー連携中・' : ''}空いている所をタップで追加</em></h2>
-  ${(allDay[cur] || []).length ? `<div class="meta" style="margin-bottom:8px">${allDay[cur].map((t) => `<span class="chip">終日 ${esc(t)}</span>`).join('')}</div>` : ''}
+  <button class="btn sm" style="margin:-4px 0 8px" data-act="icalPaste">＋ Appleカレンダーから貼り付け</button>
+  ${(() => { const ad = [...new Set([...(allDay[cur] || []), ...(D.icalAllDay || [])])];
+    return ad.length ? `<div class="meta" style="margin-bottom:8px">${ad.map((t) => `<span class="chip">終日 ${esc(t)}</span>`).join('')}</div>` : ''; })()}
   <div class="tl">
     <span></span><span class="hd">予定</span><span class="hd">結果</span>
     <div class="hrs" style="height:calc(${H1 - H0} * var(--h))">${Array.from({ length: H1 - H0 + 1 }, (_, i) => `<div class="n" style="top:calc(${i} * var(--h))">${H0 + i}</div>`).join('')}</div>
@@ -243,6 +245,14 @@ ${todayMoneySection()}
 </section>`;
   }
 
+  function icalDone(text) {
+    const r = LP.icalImport(text);
+    if (!r.from) return toast('予定が読み取れませんでした。形を確かめてください');
+    closeSheet(); render();
+    const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+    toast(`予定を取り込みました（${md(r.from)}${r.to !== r.from ? '〜' + md(r.to) : ''}・追加${r.added}・変更${r.updated}・削除${r.removed}${r.bad.length ? `・読めない行${r.bad.length}` : ''}）`);
+  }
+
   function openCounselSheet() {
     const C = day().counsel || {};
     $('sheetIn').innerHTML = `
@@ -273,6 +283,7 @@ ${todayMoneySection()}
       <select class="fld" id="bA"><option value="">なし</option>${LP.AREAS.map((a) => `<option value="${a.id}" ${b && b.areaId === a.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select>
       ${plan ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="bK" ${b && b.isFocus ? 'checked' : ''}> 最重点目標の時間</label>` : ''}
       ${plan && !b && calOn() ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px"><input type="checkbox" id="bG" checked> Googleカレンダーにも入れる</label>` : ''}
+      ${b && b.source.kind === 'ical' ? `<p class="hint">Appleカレンダーから取り込んだ予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。ここで直してもカレンダー側は変わらず、次の取り込みでカレンダーの内容に戻ります。削除すると、次からは取り込みません。</p>` : ''}
       ${b && b.source.kind === 'gcal' ? `<p class="hint">Googleカレンダーの予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。直すとカレンダーにも反映されます（繰り返しの予定は時刻と削除が反映されません）。</p>` : ''}
       <div class="row"><button class="btn pri" data-act="saveBlock">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
       ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>` : ''}
@@ -802,6 +813,10 @@ ${cats.length ? `<section>
   <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
+  <h2>Appleカレンダー<em>${LP.setting('icalImportedAt') ? '前回 ' + new Date(LP.setting('icalImportedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未取り込み'}</em></h2>
+  <p class="hint" style="margin:0">ショートカットで予定をコピーし、今日画面の「Appleカレンダーから貼り付け」で取り込みます。手順：docs/apple-calendar-setup.md</p>
+</section>
+<section>
   <h2>朝・夜・日曜の合図</h2>
   <p class="hint" style="margin:0">リマインダーで7:00・23:30・日曜21:00に合図を出し、ホーム画面のアイコンから開きます（Safariで開くとデータが別になります）。手順：docs/notify-setup.md</p>
 </section>
@@ -821,7 +836,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.1 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- 画面切り替え ----------
@@ -911,6 +926,19 @@ ${cats.length ? `<section>
       saveDay({ meals: M }); render();
     },
     counsel: () => openCounselSheet(),
+    icalPaste: async () => {
+      let t = '';
+      try { if (navigator.clipboard && navigator.clipboard.readText) t = await navigator.clipboard.readText(); } catch (e) { t = ''; }
+      if (t && LP.icalParse(t).from) return icalDone(t);
+      $('sheetIn').innerHTML = `
+        <h3>Appleカレンダーの予定を貼り付け</h3>
+        <p class="hint" style="margin:0 0 8px">先にショートカット「予定を人生経営へ」を実行し、下の枠を長押しして「ペースト」します。</p>
+        <textarea class="t" id="icTx" rows="6" placeholder="2026-12-24 09:00|2026-12-24 10:00|仕事|営業会議"></textarea>
+        <div class="row"><button class="btn pri" data-act="icalDo">取り込む</button><button class="btn" data-act="closeSheet">閉じる</button></div>
+        <p class="hint">作り方：docs/apple-calendar-setup.md</p>`;
+      $('sheet').classList.add('open');
+    },
+    icalDo: () => icalDone($('icTx').value),
     score: (el) => { const rv = Object.assign({}, day().review); rv.score = rv.score === +el.dataset.v ? null : +el.dataset.v; saveDay({ review: rv }); render(); },
     heart: (el) => { const rv = Object.assign({ heart: {} }, day().review); rv.heart = Object.assign({}, rv.heart); rv.heart[el.dataset.k] = ((rv.heart[el.dataset.k] || 0) + 1) % 4; saveDay({ review: rv }); render(); },
     moveToTomorrow: () => {
