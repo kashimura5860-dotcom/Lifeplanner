@@ -112,7 +112,7 @@
     };
     const blk = (b, cls) => blk0(b, cls + (b.source.kind === 'gcal' ? ' g' : b.source.kind === 'ical' ? ' a' : ''));
     const blk0 = (b, cls) =>
-      `<button class="blk ${cls}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b>${b.start}–${b.end}</button>`;
+      `<button class="blk ${cls}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b><span class="bt">${b.start}–${b.end}</span><i class="rz" aria-hidden="true"></i></button>`;
 
     view.innerHTML = `
 <header>
@@ -285,6 +285,7 @@ ${todayMoneySection()}
       ${plan && !b && calOn() ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px"><input type="checkbox" id="bG" checked> Googleカレンダーにも入れる</label>` : ''}
       ${b && b.source.kind === 'ical' ? `<p class="hint">Appleカレンダーから取り込んだ予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。ここで直してもカレンダー側は変わらず、次の取り込みでカレンダーの内容に戻ります。削除すると、次からは取り込みません。</p>` : ''}
       ${b && b.source.kind === 'gcal' ? `<p class="hint">Googleカレンダーの予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。直すとカレンダーにも反映されます（繰り返しの予定は時刻と削除が反映されません）。</p>` : ''}
+      ${b ? '<p class="hint">タイムラインでは、予定を長押しして動かし、下端のつまみで長さを変えられます（15分刻み）。</p>' : ''}
       <div class="row"><button class="btn pri" data-act="saveBlock">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
       ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>` : ''}
       ${b ? `<div class="row"><button class="btn dan" data-act="delBlock" data-id="${b.id}">削除</button></div>` : ''}`;
@@ -836,8 +837,82 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.2 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.3 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
+
+  // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
+  // 移動：予定を長押し（0.35秒）してから指を動かす。長押し前に動かせば普通にスクロールする
+  // 長さ：予定の下端のつまみを上下に動かす。どちらも15分刻み
+  const DRAG_STEP = 15;
+  let drag = null;
+  let suppressClick = false;
+  function dragSetup(el, mode, ev) {
+    const b = LP.get('blocks', el.dataset.id);
+    const col = el.closest('.col');
+    if (!b || !col) return null;
+    const H0 = LP.setting('dayStartHour');
+    return { el, b, mode, y0: ev.clientY, s0: LP.toMin(b.start), e0: LP.toMin(b.end), pxMin: col.getBoundingClientRect().height / ((24 - H0) * 60), H0, s: LP.toMin(b.start), e: LP.toMin(b.end), on: false };
+  }
+  function dragStart(d) {
+    d.on = true;
+    d.el.classList.add('drag');
+    document.body.classList.add('dragging');
+  }
+  function dragMove(ev) {
+    const d = drag;
+    if (!d || !d.on) return;
+    const dm = Math.round((ev.clientY - d.y0) / d.pxMin / DRAG_STEP) * DRAG_STEP;
+    const len = d.e0 - d.s0, lo = d.H0 * 60, hi = 24 * 60;
+    if (d.mode === 'move') { d.s = Math.max(lo, Math.min(hi - len, d.s0 + dm)); d.e = d.s + len; }
+    else d.e = Math.max(d.s0 + DRAG_STEP, Math.min(hi, d.e0 + dm));
+    d.el.style.top = `calc(${d.s / 60 - d.H0} * var(--h) + 1px)`;
+    d.el.style.height = `calc(${(d.e - d.s) / 60} * var(--h) - 2px)`;
+    d.el.querySelector('.bt').textContent = `${LP.toHHMM(d.s)}–${LP.toHHMM(d.e)}`;
+  }
+  function dragEnd() {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    clearTimeout(d.timer);
+    if (!d.on) return;
+    document.body.classList.remove('dragging');
+    suppressClick = true;
+    setTimeout(() => (suppressClick = false), 60);
+    const start = LP.toHHMM(d.s), end = LP.toHHMM(d.e);
+    if (start === d.b.start && end === d.b.end) return render();
+    const nb = LP.update('blocks', d.b.id, { start, end });
+    if (calOn() && nb.source.kind === 'gcal') pushBlockToCalendar(nb, 'update');
+    render();
+    toast(`${start}–${end} に${d.mode === 'move' ? '動かしました' : '変えました'}`);
+  }
+  document.addEventListener('pointerdown', (ev) => {
+    const el = ev.target.closest('.blk');
+    if (!el || ev.button > 0) return;
+    const rz = ev.target.closest('.rz');
+    drag = dragSetup(el, rz ? 'resize' : 'move', ev);
+    if (!drag) return;
+    if (rz) { dragStart(drag); ev.preventDefault(); return; }
+    // マウスはすぐ、指は長押しで持ち上げる
+    if (ev.pointerType === 'mouse') drag.wait = true;
+    else drag.timer = setTimeout(() => drag && dragStart(drag), 350);
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    if (!drag.on) {
+      if (Math.abs(ev.clientY - drag.y0) > 6) {
+        if (drag.wait) dragStart(drag); // マウス：少し動かしたら持ち上げる
+        else { clearTimeout(drag.timer); drag = null; return; } // 指：長押し前に動いた＝スクロール
+      } else return;
+    }
+    dragMove(ev);
+  });
+  document.addEventListener('pointerup', dragEnd);
+  document.addEventListener('pointercancel', () => { if (drag && !drag.on) { clearTimeout(drag.timer); drag = null; } else dragEnd(); });
+  // 持ち上げている間は画面をスクロールさせない（iPhone）
+  document.addEventListener('touchmove', (ev) => { if (drag && drag.on) ev.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.blk')) ev.preventDefault(); });
+  // ドラッグの直後に「予定を直す」が開かないようにする
+  document.addEventListener('click', (ev) => { if (suppressClick && ev.target.closest('.col')) { ev.stopPropagation(); ev.preventDefault(); suppressClick = false; } }, true);
 
   // ---------- 画面切り替え ----------
   function render() {
