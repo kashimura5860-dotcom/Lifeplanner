@@ -37,9 +37,9 @@
 | principles | `年版:種類` 例 `2027:purpose` | `edition`, `kind`（motto/purpose/vision/declaration/value_*/reasons/life/job/contract）, `text` |
 | goals | `年版:分野:期間` 例 `2027:wealth:short` | `edition`, `areaId`, `horizon`（short/mid/long）, `text`（後で `metric`, `target`, `due` を足す） |
 | plans | ランダム。決まった形：`week:週の初日:focus`・`:goal`・`:need:survival|love|power|freedom|fun` / `month:YYYY-MM:focus`・`:goal` / `year:YYYY:focus`・`:check10` | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/goal/need/q2 第2領域/event 大きな予定/theme テーマ×日/row 年間行動計画/check10）, `text`, `areaId`。q2 は `minutes`・`blockId`（入れた予定）、event は `date`、theme は `from`・`to`（日）・`isFocus`、row は `theme`・`image`・`point`・`fromM`・`toM`・`isFocus`、check10 は `checks{0..9}` |
-| days | 日付 | `focus{text, areaId, goalId}`, `declRead{am, pm}`, `review{score, cause, nextMove, heart{gratitude,sunao,seijitsu,ai}, thanks}`, `voiceNote` |
+| days | 日付 | `focus{text, areaId, goalId}`, `declRead{am, pm}`, `review{score, cause, nextMove, heart{gratitude,sunao,seijitsu,ai}, thanks}`, `voiceNote`, `meals{am,noon,pm}{staple,veg,protein,fruit}`, `counsel{want,doing,effective,better}`, `icalAllDay`（Appleカレンダーの終日予定の題名） |
 | todos | ランダム | `date`, `priority`（A1〜C3）, `text`, `minutes`, `done`, `doneAt`, `areaId`, `carriedFrom`, `fromReview` |
-| blocks | ランダム | `date`, `lane`（plan/result）, `start`, `end`, `title`, `areaId`, `isFocus`, `planId`（結果が対応する予定）, `location`, `calendar`。Googleカレンダーの予定は `source.kind = gcal`、`externalId` = 予定ID@開始時刻 |
+| blocks | ランダム | `date`, `lane`（plan/result）, `start`, `end`, `title`, `areaId`, `isFocus`, `planId`（結果が対応する予定）, `location`, `calendar`。Googleカレンダーの予定は `source.kind = gcal`、`externalId` = 予定ID@開始時刻。Appleカレンダー（ショートカット経由）は `source.kind = ical`、`externalId` = `ical:日付|開始|題名` |
 | habits | `std-1`〜 / `my-1`〜 | `name`, `group`（custom/standard）, `areaId`, `order`, `active` |
 | habitLogs | `日付:習慣id` | `date`, `habitId`, `mark`（0空 1○ 2△ 3×） |
 | expenses | ランダム | `date`, `time`, `amount`, `payee`, `category`, `kind3`（invest/consume/waste）, `kind3Confirmed`, `card`, `memo`, `refs{statement, zaim}`（後から届いた記録と照合済みの印。旧 `statementRef`）。`source.kind` = applepay（受け箱の行ID）/ manual / statement（`カード:日付:金額:店名`）/ zaim（`zaim:記録ID`） |

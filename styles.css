@@ -258,3 +258,4 @@ body[data-tab=settings] .fab{display:none}
 .lcard span{font-size:13.5px;line-height:1.55;color:var(--sub)}
 .lcard .act{color:var(--acc);font-weight:600}
 .lcard .tg{font-size:12px}
+.blk.a::after{content:"";position:absolute;right:5px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--sub)}
