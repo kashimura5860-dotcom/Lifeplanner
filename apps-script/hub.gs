@@ -3,11 +3,13 @@
  *  - 受け箱：iPhoneのショートカットからウォレット決済を受け取る
  *  - Zaim：家計簿の記録を読み出す
  *  - Googleカレンダー：予定を読み書きする
+ *  - お金の集計：アプリから届いた合計をシートに書く（資産計画のClaudeが読む）
  * アプリとショートカットは、このウェブアプリのURLと合言葉（TOKEN）で話す。
  * 設定手順は docs/money-setup.md と docs/calendar-setup.md。
  */
 const TOKEN = 'ここを自分だけの合言葉に変える'; // アプリの「設定 → 連携ハブ → 合言葉」と同じにする
 const SHEET_NAME = '受け箱';
+const MONEY_SHEET_NAME = 'お金の集計';
 const HEADER = ['id', 'at', 'amount', 'merchant', 'card', 'note', 'source'];
 // 読み書きするカレンダー。空なら「メインのカレンダー」。複数読むならIDを並べる（書き込みは先頭）
 const CALENDAR_IDS = [];
@@ -19,7 +21,7 @@ function doGet(e) {
   try {
     if (p.action === 'events') return out_({ ok: true, events: listEvents_(p.start, p.end) });
     if (p.action === 'zaim') return out_({ ok: true, rows: zaimMoney_(p.start, p.end) });
-    if (p.action === 'ping') return out_({ ok: true, zaim: zaimReady_(), calendar: calendars_().map((c) => c.getName()) });
+    if (p.action === 'ping') return out_({ ok: true, money: true, zaim: zaimReady_(), calendar: calendars_().map((c) => c.getName()) });
     return out_({ ok: true, rows: inboxRows_(p.since || '') });
   } catch (err) {
     return out_({ ok: false, error: String(err && err.message || err) });
@@ -34,6 +36,8 @@ function doPost(e) {
     if (b.action === 'addEvent') return out_({ ok: true, id: addEvent_(b) });
     if (b.action === 'updateEvent') return out_({ ok: true, id: updateEvent_(b) });
     if (b.action === 'deleteEvent') { deleteEvent_(b.id); return out_({ ok: true }); }
+    if (b.action === 'saveMoney') return out_({ ok: true, count: saveMoney_(b.rows) });
+    if (b.action) throw new Error('この操作には対応していません：' + b.action);
     // action なし＝ショートカットからの決済
     const id = Utilities.getUuid();
     sheet_().appendRow([id, new Date().toISOString(), String(b.amount || ''), String(b.merchant || ''), String(b.card || ''), String(b.note || ''), String(b.source || 'applepay')]);
@@ -72,6 +76,25 @@ function inboxRows_(since) {
 
 function testAdd() {
   sheet_().appendRow([Utilities.getUuid(), new Date().toISOString(), '¥100', 'テスト決済', 'テスト', '', 'applepay']);
+}
+
+// ---------------- お金の集計 ----------------
+// rows は [種類, 期間, 項目, 値] の並び。毎回まるごと書き直す。読み出しの入口は作らない（シートを直接見る）
+function saveMoney_(rows) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('集計が空です');
+  const values = rows.map((r) => [String(r[0]), String(r[1]), String(r[2]), Number(r[3]) || 0]);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(MONEY_SHEET_NAME) || ss.insertSheet(MONEY_SHEET_NAME);
+    sh.clearContents();
+    sh.getRange('A:C').setNumberFormat('@'); // 「2027-01」が日付に変わらないように
+    sh.getRange(1, 1, 1, 6).setValues([['種類', '期間', '項目', '値（円・件）', '更新日時', new Date().toISOString()]]);
+    sh.getRange(2, 1, values.length, 4).setValues(values);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  return values.length;
 }
 
 // ---------------- Googleカレンダー ----------------

@@ -33,7 +33,7 @@
 
 | ストア | id | 主な項目 |
 |---|---|---|
-| settings | 設定名 | `value`（weekStart=1 月曜、dayStartHour、edition、birthDate（生年月日・端末内のみ。年齢は日付の画面は満年齢、年だけの表示はその年に迎える年齢）、birthYear（旧）、lastBackupAt、inboxUrl、inboxToken、inboxSince、assetTargets、hourlyValue） |
+| settings | 設定名 | `value`（weekStart=1 月曜、dayStartHour、edition、birthDate（生年月日・端末内のみ。年齢は日付の画面は満年齢、年だけの表示はその年に迎える年齢）、birthYear（旧）、lastBackupAt、inboxUrl、inboxToken、inboxSince、assetTargets、hourlyValue、moneyShareOn、moneySentAt、moneySentKey（前回送った集計。同じなら送らない）） |
 | principles | `年版:種類` 例 `2027:purpose` | `edition`, `kind`（motto/purpose/vision/declaration/value_*/reasons/life/job/contract）, `text` |
 | goals | `年版:分野:期間` 例 `2027:wealth:short` | `edition`, `areaId`, `horizon`（short/mid/long）, `text`（後で `metric`, `target`, `due` を足す） |
 | plans | ランダム。決まった形：`week:週の初日:focus`・`:goal`・`:need:survival|love|power|freedom|fun` / `month:YYYY-MM:focus`・`:goal` / `year:YYYY:focus`・`:check10` | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/goal/need/q2 第2領域/event 大きな予定/theme テーマ×日/row 年間行動計画/check10）, `text`, `areaId`。q2 は `minutes`・`blockId`（入れた予定）、event は `date`、theme は `from`・`to`（日）・`isFocus`、row は `theme`・`image`・`point`・`fromM`・`toM`・`isFocus`、check10 は `checks{0..9}` |
@@ -61,7 +61,7 @@
 
 ## 5. 保存・バックアップ・移行
 
-- 保存先は端末内の IndexedDB（使えないときは localStorage）。サーバーには送らない。
+- 保存先は端末内の IndexedDB（使えないときは localStorage）。サーバーには送らない（連携ハブを登録し「自動で送る」をオンにしたときだけ、お金の集計を自分のスプレッドシートに書く）。
 - 「設定」→「バックアップを保存」で全データを1つのJSONにして書き出す。読み込みは同じidなら新しい方を残す（初期データの取り込みも同じ仕組み）。
 - iPhoneアプリ化やサーバー同期のときは `db.js` だけを差し替え、このJSONをそのまま取り込む。
 - 個人の中身（理念・目標など）はコードに含めない。初期データJSONとして別に持ち、アプリから読み込む。
