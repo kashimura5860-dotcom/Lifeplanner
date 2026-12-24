@@ -260,3 +260,10 @@ body[data-tab=settings] .fab{display:none}
 .lcard .tg{font-size:12px}
 .blk.a::after{content:"";position:absolute;right:5px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--sub)}
 .tp{display:grid;grid-template-columns:1fr 1fr;gap:4px}.tp .fld{padding:0 6px}
+/* timeline drag */
+.blk{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.blk .bt{display:block}
+.blk .rz{position:absolute;left:0;right:0;bottom:0;height:12px;touch-action:none;cursor:ns-resize}
+.blk .rz::after{content:"";position:absolute;left:50%;bottom:3px;width:18px;height:3px;margin-left:-9px;border-radius:2px;background:var(--sub);opacity:.45}
+.blk.drag{z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.25);transform:scale(1.03);opacity:.95}
+body.dragging{overflow:hidden;touch-action:none}
