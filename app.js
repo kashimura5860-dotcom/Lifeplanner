@@ -559,6 +559,13 @@ ${cats.length ? `<section>
 </section>
 
 <section>
+  <h2>Claudeに渡す<em>${LP.setting('moneySentAt') ? '前回 ' + new Date(LP.setting('moneySentAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</em></h2>
+  <p class="hint" style="margin:0 0 8px">資産・目標・直近12か月の支出の合計を渡します。店名やメモは含みません。</p>
+  <div class="row"><button class="btn pri" data-act="copyMoney">集計をコピー</button>${hubOn() && LP.setting('moneyShareOn') ? '<button class="btn" data-act="sendMoney">いま送る</button>' : ''}</div>
+  ${hubOn() ? `<label class="sw"><input type="checkbox" data-in="moneyShareOn" ${LP.setting('moneyShareOn') ? 'checked' : ''}> 自分のスプレッドシートへ自動で送る</label>` : '<p class="hint">設定で連携ハブを登録すると、自動で送れます。手順：docs/claude-setup.md</p>'}
+</section>
+
+<section>
   <h2>カード明細を取り込む</h2>
   <p class="hint" style="margin:0 0 8px">明細のスクショを読み取った行（日付,店名,金額）を貼り付けます。すでにある支出と同じ日（前後2日）・同じ金額のものは二重に数えず「明細✓」を付けます。</p>
   <input class="fld" id="stCard" placeholder="カード名（例：アメックス）" value="${esc(LP.setting('lastStatementCard') || '')}">
@@ -728,6 +735,60 @@ ${cats.length ? `<section>
     finally { zaimBusy = false; }
   }
 
+  // ---------- お金の集計を資産計画（Claude）に渡す ----------
+  // 渡すのは目標・資産・月ごとの支出の合計だけ。店名やメモなどの明細は含めない
+  // 行の形：[種類, 期間, 項目, 値]
+  const MONEY_HEAD = ['種類', '期間', '項目', '値（円・件）'];
+  function moneyRows() {
+    const rows = [];
+    const T = LP.setting('assetTargets') || {};
+    [['short', '短期'], ['mid', '中期'], ['long', '長期']].forEach(([k, n]) => { if (T[k] && T[k].amount) rows.push(['目標', n, T[k].label || '', T[k].amount]); });
+    LP.all('assets').sort((a, b) => b.id.localeCompare(a.id)).forEach((a) => {
+      rows.push(['資産', a.id, '純資産', a.total || 0]);
+      LP.ASSET_ITEMS.forEach((i) => { if (a.items[i.id]) rows.push(['資産', a.id, i.name, a.items[i.id]]); });
+    });
+    const d = LP.parseYmd(LP.monthKey(LP.today()) + '-01');
+    for (let n = 0; n < 12; n++, d.setMonth(d.getMonth() - 1)) {
+      const mk = LP.monthKey(LP.ymd(d));
+      const L = expenses((e) => LP.monthKey(e.date) === mk);
+      if (!L.length) continue;
+      rows.push(['支出', mk, '合計', sumAmt(L)], ['支出', mk, '件数', L.length], ['支出', mk, '区分が未確定の件数', L.filter((e) => !e.kind3Confirmed).length]);
+      LP.KIND3.forEach((k) => rows.push(['支出', mk, '区分：' + k.name, sumAmt(L.filter((e) => e.kind3 === k.id))]));
+      LP.CATEGORY_NAMES.forEach((c) => { const v = sumAmt(L.filter((e) => e.category === c)); if (v) rows.push(['支出', mk, 'カテゴリ：' + c, v]); });
+    }
+    return rows;
+  }
+  async function copyMoney() {
+    const rows = moneyRows();
+    if (!rows.length) return toast('まだお金の記録がありません');
+    const text = [`人生経営アプリのお金の集計（${LP.today()} 時点）`, ...[MONEY_HEAD, ...rows].map((r) => r.map((x) => String(x).replace(/[\t\n]/g, ' ')).join('\t'))].join('\n');
+    try { await navigator.clipboard.writeText(text); toast('コピーしました。Claudeに貼り付けてください'); }
+    catch (e) {
+      $('sheetIn').innerHTML = `<h3>お金の集計</h3><p class="hint">自動でコピーできませんでした。下の文字を全部選んでコピーしてください。</p><textarea class="t" id="mnTx" rows="10" readonly>${esc(text)}</textarea><div class="row"><button class="btn" data-act="closeSheet">閉じる</button></div>`;
+      $('sheet').classList.add('open');
+    }
+  }
+  let moneyBusy = false;
+  async function sendMoney(manual) {
+    if (!hubOn() || !LP.setting('moneyShareOn')) { if (manual) toast(hubOn() ? '先に自動送信をオンにしてください' : '先に設定で連携ハブを登録してください'); return; }
+    if (moneyBusy) return;
+    const rows = moneyRows();
+    const key = JSON.stringify(rows);
+    if (!rows.length) { if (manual) toast('まだお金の記録がありません'); return; } // 空のデータで上書きしない
+    if (!manual && key === LP.setting('moneySentKey')) return; // 変わっていなければ送らない
+    moneyBusy = true;
+    try {
+      // 古い版のハブに送ると決済と間違えて受け箱に入るので、対応しているか先に確かめる
+      if (!(await hubGet({ action: 'ping' })).money) throw new Error('連携ハブのスクリプトを新しい版にしてください');
+      await hubPost({ action: 'saveMoney', rows });
+      LP.setSetting('moneySentKey', key);
+      LP.setSetting('moneySentAt', new Date().toISOString());
+      if (tab === 'money' && !$('sheet').classList.contains('open') && !$('stRows').value) render();
+      if (manual) toast('集計を送りました');
+    } catch (e) { if (manual) toast('送れませんでした：' + e.message); else console.warn(e); }
+    finally { moneyBusy = false; }
+  }
+
   // Googleカレンダー：その日の予定を「予定」列に並べる（source.kind = gcal、externalId = 予定のID）
   const calOn = () => hubOn() && LP.setting('calendarOn');
   const calSyncedAt = {};
@@ -840,7 +901,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.4 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.5 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1055,7 +1116,7 @@ ${cats.length ? `<section>
       let total = 0;
       LP.ASSET_ITEMS.forEach((i) => { const v = parseFloat($('as-' + i.id).value); if (!isNaN(v)) { items[i.id] = Math.round(v * 1e4); total += (i.minus ? -1 : 1) * items[i.id]; } });
       LP.upsert('assets', moneyMonth, { month: moneyMonth, items, total });
-      closeSheet(); render(); toast('資産を記録しました');
+      closeSheet(); render(); toast('資産を記録しました'); sendMoney(false);
     },
     editTargets: () => openTargetSheet(),
     saveTargets: () => {
@@ -1063,9 +1124,11 @@ ${cats.length ? `<section>
       ['short', 'mid', 'long'].forEach((k) => { const v = parseFloat($('tg-' + k).value); if (!isNaN(v)) T[k] = { amount: v * 1e4, label: $('tl-' + k).value.trim() }; });
       LP.setSetting('assetTargets', T);
       LP.setSetting('hourlyValue', parseFloat($('tg-wage').value) || null);
-      closeSheet(); render();
+      closeSheet(); render(); sendMoney(false);
     },
     importStatement,
+    copyMoney,
+    sendMoney: () => sendMoney(true),
     sync: () => syncInbox(true),
     syncAll: async () => { await syncInbox(true); await syncZaim(true); if (calOn()) { await syncCalendar(LP.today(), true); toast('カレンダーを読み込みました'); } },
     hubCheck: async () => {
@@ -1162,6 +1225,7 @@ ${cats.length ? `<section>
     const el = ev.target;
     if (el.dataset.in === 'focusArea') { saveDay({ focus: Object.assign({}, day().focus, { areaId: el.value || null }) }); }
     else if (el.dataset.in === 'calendarOn' || el.dataset.in === 'zaimOn') { LP.setSetting(el.dataset.in, el.checked); toast(el.checked ? 'オンにしました' : 'オフにしました'); if (el.checked) el.dataset.in === 'zaimOn' ? syncZaim(true) : syncCalendar(LP.today(), true); }
+    else if (el.dataset.in === 'moneyShareOn') { LP.setSetting('moneyShareOn', el.checked); render(); if (el.checked) sendMoney(true); else toast('自動送信をオフにしました'); }
     else if (el.dataset.in === 'birthDate') { LP.setSetting('birthDate', el.value || null); toast('生年月日を保存しました'); }
     else if (el.dataset.in === 'dayStart') { LP.setSetting('dayStartHour', +el.value); toast('変更しました'); }
     else if (el.id === 'fileIn' && el.files[0]) {
@@ -1178,10 +1242,13 @@ ${cats.length ? `<section>
     if (ev.key === 'Escape') closeSheet();
   });
 
+  // 取り込みが終わってから、最新の集計を送る
+  const syncMoney = async () => { await Promise.all([syncInbox(false), syncZaim(false)]); await sendMoney(false); };
+
   // 日付が変わったまま開きっぱなしでも、戻ってきたら今日に合わせる
   let lastToday = LP.today();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { syncInbox(false); syncZaim(false); if (tab === 'today') syncCalendar(cur, true); }
+    if (document.visibilityState === 'visible') { syncMoney(); if (tab === 'today') syncCalendar(cur, true); }
     if (document.visibilityState === 'visible' && LP.today() !== lastToday) {
       if (cur === lastToday) cur = LP.today();
       lastToday = LP.today(); render();
@@ -1201,8 +1268,7 @@ ${cats.length ? `<section>
   LP.init().then(() => {
     ensureStandardHabits();
     route();
-    syncInbox(false);
-    syncZaim(false);
+    syncMoney();
   });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
