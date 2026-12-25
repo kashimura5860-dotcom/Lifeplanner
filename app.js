@@ -325,7 +325,7 @@ ${todayMoneySection()}
       ${plan && !b && calOn() ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px"><input type="checkbox" id="bG" checked> Googleカレンダーにも入れる</label>` : ''}
       ${b && b.source.kind === 'ical' ? `<p class="hint">Appleカレンダーから取り込んだ予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。ここで直してもカレンダー側は変わらず、次の取り込みでカレンダーの内容に戻ります。削除すると、次からは取り込みません。</p>` : ''}
       ${b && b.source.kind === 'gcal' ? `<p class="hint">Googleカレンダーの予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。直すとカレンダーにも反映されます（繰り返しの予定は時刻と削除が反映されません）。</p>` : ''}
-      ${b ? '<p class="hint">タイムラインでは、予定を長押しして動かし、下端のつまみで長さを変えられます（15分刻み）。</p>' : ''}
+      ${b ? '<p class="hint">タイムラインでは、予定を長押しして動かし、下端のつまみを長押しして長さを変えられます（15分刻み）。</p>' : ''}
       <div class="row"><button class="btn pri" data-act="saveBlock">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
       ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>` : ''}
       ${b ? `<div class="row"><button class="btn dan" data-act="delBlock" data-id="${b.id}">削除</button></div>` : ''}`;
@@ -951,12 +951,12 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.9 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.10 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
   // 移動：予定を長押し（0.35秒）してから指を動かす。長押し前に動かせば普通にスクロールする
-  // 長さ：予定の下端のつまみを上下に動かす。どちらも15分刻み
+  // 長さ：予定の下端のつまみを長押ししてから上下に動かす。どちらも15分刻み（ちょっと触れただけでは変わらない）
   const DRAG_STEP = 15;
   let drag = null;
   let suppressClick = false;
@@ -1006,7 +1006,6 @@ ${cats.length ? `<section>
     const rz = ev.target.closest('.rz');
     drag = dragSetup(el, rz ? 'resize' : 'move', ev);
     if (!drag) return;
-    if (rz) { dragStart(drag); ev.preventDefault(); return; }
     // マウスはすぐ、指は長押しで持ち上げる
     if (ev.pointerType === 'mouse') drag.wait = true;
     else drag.timer = setTimeout(() => drag && dragStart(drag), 350);

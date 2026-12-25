@@ -263,7 +263,7 @@ body[data-tab=settings] .fab{display:none}
 /* timeline drag */
 .blk{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .blk .bt{display:block}
-.blk .rz{position:absolute;left:0;right:0;bottom:0;height:12px;touch-action:none;cursor:ns-resize}
+.blk .rz{position:absolute;left:0;right:0;bottom:0;height:12px;cursor:ns-resize}
 .blk .rz::after{content:"";position:absolute;left:50%;bottom:3px;width:18px;height:3px;margin-left:-9px;border-radius:2px;background:var(--sub);opacity:.45}
 .blk.drag{z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.25);transform:scale(1.03);opacity:.95}
 body.dragging{overflow:hidden;touch-action:none}
@@ -317,3 +317,4 @@ body.dragging{overflow:hidden;touch-action:none}
 .fd3 label{font-size:12px;color:var(--sub)}
 .fd4{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:14px}
 .fd4 input{width:18px;height:18px;vertical-align:-3px}
+.blk.drag .rz::after{opacity:1;background:var(--acc);width:28px;margin-left:-14px}
