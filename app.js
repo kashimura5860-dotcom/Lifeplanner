@@ -241,15 +241,20 @@ ${todayMoneySection()}
   // ---------- 食事バランス（4群×朝昼夜） ----------
   function mealSection(D) {
     const M = D.meals || {};
-    const n = LP.MEALS.reduce((s, m) => s + LP.FOOD_GROUPS.filter((g) => (M[m.id] || {})[g.id]).length, 0);
+    // 手で押した印を優先し、押していない所は「食べたもの」から分かった群を出す
+    const F = Object.fromEntries(LP.MEALS.map((m) => [m.id, LP.foodGroups(cur, m.id)]));
+    const isOn = (m, g) => (M[m.id] || {})[g.id] ?? F[m.id].has(g.id);
+    const n = LP.MEALS.reduce((s, m) => s + LP.FOOD_GROUPS.filter((g) => isOn(m, g)).length, 0);
     return `<section>
-  <h2>食事バランス<em class="n">${n}/12</em></h2>
+  <h2>食事</h2>
+  ${LP.foodDay(cur)}
+  <p class="subh">食事バランス ${n}/12</p>
   <div class="meal">
     <span></span>${LP.FOOD_GROUPS.map((g) => `<span class="hd">${g.name}</span>`).join('')}
-    ${LP.MEALS.map((m) => `<span class="hd l">${m.name}</span>${LP.FOOD_GROUPS.map((g) => { const on = (M[m.id] || {})[g.id];
+    ${LP.MEALS.map((m) => `<span class="hd l">${m.name}</span>${LP.FOOD_GROUPS.map((g) => { const on = isOn(m, g);
       return `<button class="${on ? 'on' : ''}" data-act="meal" data-m="${m.id}" data-g="${g.id}" aria-label="${m.name}の${g.name}" aria-pressed="${on ? 'true' : 'false'}">${on ? '●' : ''}</button>`; }).join('')}`).join('')}
   </div>
-  <p class="hint">食べた群をタップ。カロリーではなくバランスを見ます。</p>
+  <p class="hint">「食べたもの」から自動で付きます。タップでも付け外しできます。</p>
 </section>`;
   }
 
@@ -482,6 +487,8 @@ ${todayMoneySection()}
     ? `<div class="hrow"><span>${esc(h.name)}</span><span class="dots">${dates.map((d) => { const v = habitMark(h.id, d); return `<i class="s${v}">${LP.MARKS[v] || '・'}</i>`; }).join('')}</span></div>`
     : `<div class="kv"><span>${esc(h.name)}</span><span class="n">○${c[1]} △${c[2]} ×${c[3]}</span></div>${bar(pct(c[1], S.past.length), 'g')}`).join('')}
 </section>
+
+${LP.foodPeriod(dates)}
 
 <section>
   <h2>心（理念）<em>○の日数</em></h2>
@@ -921,10 +928,10 @@ ${cats.length ? `<section>
   <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
-  <h2>レシートの読み取り<em>${LP.setting('claudeKey') ? '設定済み' : '未設定'}</em></h2>
+  <h2>レシート・食事の読み取り<em>${LP.setting('claudeKey') ? '設定済み' : '未設定'}</em></h2>
   <label class="fl" for="ckKey">Claude APIキー</label>
   <input class="fld" id="ckKey" type="password" data-in="claudeKey" value="${esc(LP.setting('claudeKey') || '')}" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" autocorrect="off">
-  <p class="hint">キーはこのiPhoneの中だけに保存し、バックアップにも入れません。写真は読み取りのときだけClaudeに送り、アプリには残しません。手順：docs/receipt-setup.md</p>
+  <p class="hint">キーはこのiPhoneの中だけに保存し、バックアップにも入れません。写真は読み取りのときだけClaudeに送り、アプリには残しません。手順：docs/receipt-setup.md・docs/food-setup.md</p>
 </section>
 <section>
   <h2>Appleカレンダー<em>${LP.setting('icalImportedAt') ? '前回 ' + new Date(LP.setting('icalImportedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未取り込み'}</em></h2>
@@ -950,7 +957,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.7 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.9 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1131,7 +1138,7 @@ ${cats.length ? `<section>
     meal: (el) => {
       const M = JSON.parse(JSON.stringify(day().meals || {}));
       const m = (M[el.dataset.m] = M[el.dataset.m] || {});
-      m[el.dataset.g] = !m[el.dataset.g];
+      m[el.dataset.g] = el.getAttribute('aria-pressed') !== 'true';
       saveDay({ meals: M }); render();
     },
     counsel: () => openCounselSheet(),

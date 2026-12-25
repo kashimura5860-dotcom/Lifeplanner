@@ -210,7 +210,7 @@
     <textarea class="t" id="rcTx" rows="5" placeholder='{"receipts":[…]}' aria-label="Claudeの返事"></textarea>
     <div class="row"><button class="btn pri" data-act="rcPaste">内容を確認する</button><button class="btn" data-act="rcClose">閉じる</button></div>
     <div class="row"><button class="btn" data-act="rcManual">手で入力する</button></div>
-    <p class="hint">設定の「レシートの読み取り」にAPIキーを入れると、写真を撮るだけで読み取れます。</p>`);
+    <p class="hint">設定の「レシート・食事の読み取り」にAPIキーを入れると、写真を撮るだけで読み取れます。</p>`);
 
   /** 同じ支払いらしい記録（同じ金額・前後2日・品目なし）。見つかったら新しく足さず、そこに品目を付ける */
   const twin = (amount, date) => {
@@ -309,6 +309,7 @@
     rcEdit: (el) => { reset(); const e = LP.get('expenses', el.dataset.id); openForm(Object.assign({}, e, { items: (e.items || []).length ? e.items : [{ name: '', amount: null }] }), e.id); },
   });
   document.addEventListener('input', (ev) => { if (ev.target.dataset && ev.target.dataset.rc && form && $('rcL')) check(); });
+  LP.claudeKit = { shrink, apiError }; // 食事の計算（food.js）でも使う
   // シートの外側をタップして閉じたときも、読み取り中の写真や結果を捨てる
   document.addEventListener('click', (ev) => { if (ev.target.id === 'sheet') reset(); });
 })();
