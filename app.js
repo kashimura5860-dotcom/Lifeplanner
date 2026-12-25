@@ -499,12 +499,12 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
   const expenses = (pred) => LP.all('expenses', pred).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
   const k3 = (id) => LP.KIND3.find((k) => k.id === id) || LP.KIND3[1];
   const sumAmt = (L) => L.reduce((s, e) => s + (+e.amount || 0), 0);
-  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', zaim: 'Zaim', seed: '' };
+  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', zaim: 'Zaim', receipt: 'レシート', seed: '' };
   const hasRef = (e, k) => !!((e.refs || {})[k] || (k === 'statement' && e.statementRef));
   const expRow = (e, showDate) => `
     <li>
       <button class="k3 ${e.kind3} ${e.kind3Confirmed ? '' : 'tent'}" data-act="cycleK3" data-id="${e.id}" aria-label="区分 ${k3(e.kind3).name}${e.kind3Confirmed ? '' : '（未確定）'}">${k3(e.kind3).short}</button>
-      <button class="tt" data-act="editExp" data-id="${e.id}">${esc(e.payee || '（内容なし）')}<small>${showDate ? +e.date.slice(5, 7) + '/' + +e.date.slice(8) + ' ' : ''}${e.time || ''} ${esc(e.category)}${SRC[e.source.kind] ? '・' + SRC[e.source.kind] : ''}${hasRef(e, 'zaim') ? '・Zaim✓' : ''}${hasRef(e, 'statement') ? '・明細✓' : ''}</small></button>
+      <button class="tt" data-act="editExp" data-id="${e.id}">${esc(e.payee || '（内容なし）')}<small>${showDate ? +e.date.slice(5, 7) + '/' + +e.date.slice(8) + ' ' : ''}${e.time || ''} ${esc(e.category)}${SRC[e.source.kind] ? '・' + SRC[e.source.kind] : ''}${(e.items || []).length ? `・品目${e.items.length}点` : ''}${hasRef(e, 'zaim') ? '・Zaim✓' : ''}${hasRef(e, 'statement') ? '・明細✓' : ''}</small></button>
       <span class="amt n">${LP.yen(e.amount)}</span>
     </li>`;
   const k3Bar = (L) => {
@@ -524,6 +524,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     <input id="xTx" placeholder="内容（例：PayPay ランチ）" enterkeyhint="done" aria-label="内容">
     <button data-act="addExp" aria-label="出費を追加">＋</button>
   </div>
+  <div class="row"><button class="btn" data-act="rcStart">レシートを撮って入れる</button></div>
   <p class="hint">投・消・浪をタップで切り替え。点線は推測なので、タップして確定します。${LP.setting('inboxUrl') ? `<button class="link" data-act="sync">受け箱から取り込む</button>` : ''}</p>
 </section>`;
   }
@@ -584,6 +585,7 @@ ${cats.length ? `<section>
 <section>
   <h2>この月の支出<em class="n">${L.length}件</em></h2>
   ${L.length ? `<ul class="exp">${L.map((e) => expRow(e, true)).join('')}</ul>` : '<p class="empty">今日画面の「出費」から入力できます。</p>'}
+  <div class="row"><button class="btn" data-act="rcStart">レシートを撮って入れる</button></div>
 </section>
 
 <section>
@@ -619,6 +621,8 @@ ${cats.length ? `<section>
       <p class="hint">${LP.KIND3.map((k) => `${k.name}＝${k.note}`).join('・')}</p>
       <label class="fl" for="eM">メモ</label><input class="fld" id="eM" value="${esc(e.memo || '')}">
       ${e.card ? `<p class="hint">支払い：${esc(e.card)}</p>` : ''}
+      ${(e.items || []).length ? `<label class="fl">品目</label>${e.items.map((i) => `<div class="kv"><span>${esc(i.name || '（品名なし）')}</span><span class="n">${i.amount == null ? '—' : LP.yen(i.amount)}</span></div>`).join('')}` : ''}
+      <button class="link" data-act="rcEdit" data-id="${e.id}">${(e.items || []).length ? '品目を直す' : '＋ 品目を書く'}</button>
       <div class="row"><button class="btn pri" data-act="saveExp" data-id="${e.id}">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
       <div class="row"><button class="btn dan" data-act="delExp" data-id="${e.id}">削除</button></div>`;
     $('sheetIn').dataset.k3 = e.kind3;
@@ -671,10 +675,14 @@ ${cats.length ? `<section>
       let n = 0, last = since;
       (j.rows || []).forEach((row) => {
         if (row.at > last) last = row.at;
-        if (LP.findBySource('expenses', null, row.id)) return;
+        if (LP.findBySource('expenses', null, row.id) || LP.all('expenses', (e) => (e.refs || {}).applepay === row.id).length) return;
         const at = new Date(row.at);
+        const date = LP.ymd(at), amount = LP.parseAmount(row.amount);
+        // 先にレシートを撮ってあった支払いは、そのレシートに印を付けるだけにする
+        const rc = LP.all('expenses', (e) => e.source.kind === 'receipt' && e.date === date && +e.amount === amount && !hasRef(e, 'applepay'))[0];
+        if (rc) { LP.update('expenses', rc.id, { refs: Object.assign({}, rc.refs, { applepay: row.id }), card: rc.card || row.card || '' }); n++; return; }
         newExpense({
-          date: LP.ymd(at), time: LP.toHHMM(at.getHours() * 60 + at.getMinutes()), amount: LP.parseAmount(row.amount),
+          date, time: LP.toHHMM(at.getHours() * 60 + at.getMinutes()), amount,
           payee: String(row.merchant || '').trim() || String(row.card || '').trim() || 'ウォレット決済', card: row.card || '', memo: row.note || '',
         }, { kind: row.source || 'applepay', externalId: row.id });
         n++;
@@ -906,6 +914,12 @@ ${cats.length ? `<section>
   <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
+  <h2>レシートの読み取り<em>${LP.setting('claudeKey') ? '設定済み' : '未設定'}</em></h2>
+  <label class="fl" for="ckKey">Claude APIキー</label>
+  <input class="fld" id="ckKey" type="password" data-in="claudeKey" value="${esc(LP.setting('claudeKey') || '')}" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" autocorrect="off">
+  <p class="hint">キーはこのiPhoneの中だけに保存し、バックアップにも入れません。写真は読み取りのときだけClaudeに送り、アプリには残しません。手順：docs/receipt-setup.md</p>
+</section>
+<section>
   <h2>Appleカレンダー<em>${LP.setting('icalImportedAt') ? '前回 ' + new Date(LP.setting('icalImportedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未取り込み'}</em></h2>
   <p class="hint" style="margin:0">ショートカットで予定をコピーし、今日画面の「Appleカレンダーから貼り付け」で取り込みます。手順：docs/apple-calendar-setup.md</p>
 </section>
@@ -929,7 +943,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.5 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.6 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1257,7 +1271,7 @@ ${cats.length ? `<section>
     else if (el.dataset.hname) later('h' + el.dataset.hname, () => { const v = el.value.trim(); if (v) { LP.update('habits', el.dataset.hname, { name: v }); render(); } });
     else if (el.dataset.cs) later('cs' + el.dataset.cs, () => saveDay({ counsel: Object.assign({}, day().counsel, { [el.dataset.cs]: el.value }) }));
     else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
-    else if (k === 'inboxUrl' || k === 'inboxToken') later(k, () => LP.setSetting(k, el.value.trim()));
+    else if (k === 'inboxUrl' || k === 'inboxToken' || k === 'claudeKey') later(k, () => LP.setSetting(k, el.value.trim()));
     else if (el.dataset.pf) {
       const [level, period] = el.dataset.pf.split(':');
       later('pf' + el.dataset.pf, () => setPeriodFocus(level, period, el.value));
