@@ -4,13 +4,17 @@
  *  - Zaim：家計簿の記録を読み出す
  *  - Googleカレンダー：予定を読み書きする
  *  - お金の集計：アプリから届いた合計をシートに書く（資産計画のClaudeが読む）
+ *  - Muse受け箱：Museがスプレッドシートに直接書いた候補をアプリへ渡し、結果を受け取る
  * アプリとショートカットは、このウェブアプリのURLと合言葉（TOKEN）で話す。
- * 設定手順は docs/money-setup.md と docs/calendar-setup.md。
+ * Museには合言葉を渡さない（Museはシートに直接書く）。
+ * 設定手順は docs/money-setup.md と docs/calendar-setup.md と docs/muse-setup.md。
  */
 const TOKEN = 'ここを自分だけの合言葉に変える'; // アプリの「設定 → 連携ハブ → 合言葉」と同じにする
 const SHEET_NAME = '受け箱';
 const MONEY_SHEET_NAME = 'お金の集計';
+const MUSE_SHEET_NAME = 'Muse受け箱';
 const HEADER = ['id', 'at', 'amount', 'merchant', 'card', 'note', 'source'];
+const MUSE_HEADER = ['id', 'createdAt', 'kind', 'mode', 'status', 'payloadJson', 'reason', 'sourceLabel', 'expiresAt', 'importedAt', 'appRecordId'];
 // 読み書きするカレンダー。空なら「メインのカレンダー」。複数読むならIDを並べる（書き込みは先頭）
 const CALENDAR_IDS = [];
 
@@ -21,7 +25,8 @@ function doGet(e) {
   try {
     if (p.action === 'events') return out_({ ok: true, events: listEvents_(p.start, p.end) });
     if (p.action === 'zaim') return out_({ ok: true, rows: zaimMoney_(p.start, p.end) });
-    if (p.action === 'ping') return out_({ ok: true, money: true, zaim: zaimReady_(), calendar: calendars_().map((c) => c.getName()) });
+    if (p.action === 'museInbox') return out_({ ok: true, muse: true, rows: museRows_() });
+    if (p.action === 'ping') return out_({ ok: true, money: true, muse: true, zaim: zaimReady_(), calendar: calendars_().map((c) => c.getName()) });
     return out_({ ok: true, rows: inboxRows_(p.since || '') });
   } catch (err) {
     return out_({ ok: false, error: String(err && err.message || err) });
@@ -37,6 +42,7 @@ function doPost(e) {
     if (b.action === 'updateEvent') return out_({ ok: true, id: updateEvent_(b) });
     if (b.action === 'deleteEvent') { deleteEvent_(b.id); return out_({ ok: true }); }
     if (b.action === 'saveMoney') return out_({ ok: true, count: saveMoney_(b.rows) });
+    if (b.action === 'museAck') return out_({ ok: true, count: museAck_(b.results) });
     if (b.action) throw new Error('この操作には対応していません：' + b.action);
     // action なし＝ショートカットからの決済
     const id = Utilities.getUuid();
@@ -76,6 +82,84 @@ function inboxRows_(since) {
 
 function testAdd() {
   sheet_().appendRow([Utilities.getUuid(), new Date().toISOString(), '¥100', 'テスト決済', 'テスト', '', 'applepay']);
+}
+
+// ---------------- Muse受け箱 ----------------
+// Museが「Muse受け箱」タブに1件1行で書く。アプリは pending の行だけ読み、
+// 取り込み・確定・破棄の結果を museAck で返す（status / importedAt / appRecordId を更新）。
+function museSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(MUSE_SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(MUSE_SHEET_NAME);
+    sh.appendRow(MUSE_HEADER);
+    sh.getRange('A:K').setNumberFormat('@'); // 日付やJSONが勝手に変換されないように
+  }
+  return sh;
+}
+
+function museCell_(v) {
+  return v instanceof Date ? v.toISOString() : String(v == null ? '' : v);
+}
+
+// status が空か pending の行だけ、最大200件
+function museRows_() {
+  const v = museSheet_().getDataRange().getValues();
+  const rows = [];
+  for (let i = 1; i < v.length && rows.length < 200; i++) {
+    const r = v[i];
+    const status = museCell_(r[4]).trim();
+    if (status && status !== 'pending') continue;
+    if (!museCell_(r[0]).trim()) continue;
+    rows.push({
+      id: museCell_(r[0]), createdAt: museCell_(r[1]), kind: museCell_(r[2]), mode: museCell_(r[3]),
+      status: status, payloadJson: museCell_(r[5]), reason: museCell_(r[6]), sourceLabel: museCell_(r[7]),
+      expiresAt: museCell_(r[8]),
+    });
+  }
+  return rows;
+}
+
+// results: [{id, status: imported|rejected|error, appRecordId}]
+function museAck_(results) {
+  if (!Array.isArray(results) || !results.length) return 0;
+  if (results.length > 200) throw new Error('結果が多すぎます');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = museSheet_();
+    const v = sh.getDataRange().getValues();
+    const rowOf = {};
+    for (let i = 1; i < v.length; i++) {
+      const id = museCell_(v[i][0]);
+      if (id && !(id in rowOf)) rowOf[id] = i + 1; // シート上の行番号
+    }
+    const now = new Date().toISOString();
+    let n = 0;
+    results.forEach((r) => {
+      const row = r && rowOf[String(r.id || '')];
+      const status = String((r && r.status) || '');
+      if (!row || ['imported', 'rejected', 'error'].indexOf(status) < 0) return;
+      sh.getRange(row, 5).setValue(status); // status
+      sh.getRange(row, 10).setValue(now); // importedAt
+      sh.getRange(row, 11).setValue(String(r.appRecordId || '')); // appRecordId
+      n++;
+    });
+    SpreadsheetApp.flush();
+    return n;
+  } finally { lock.releaseLock(); }
+}
+
+// 動作確認用：テスト提案を1件入れる（アプリの今日画面に「Museからの提案」が出ればOK）
+function museTestAdd() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const date = Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  museSheet_().appendRow([
+    'muse:test:' + Utilities.getUuid(), new Date().toISOString(), 'todo', 'proposal', 'pending',
+    JSON.stringify({ schema: 'lifeplanner.muse-inbox/v1', confidence: 'high', payload: { date: date, priority: 'B1', text: 'Muse受け箱のテスト（捨ててOK）', minutes: 5, areaId: 'growth' } }),
+    '動作確認', 'テスト', '', '', '',
+  ]);
 }
 
 // ---------------- お金の集計 ----------------
