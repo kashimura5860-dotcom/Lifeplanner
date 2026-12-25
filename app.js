@@ -189,6 +189,7 @@ ${LP.reflectCard ? LP.reflectCard(cur) : ''}
   <p class="subh">定型12項目</p>
   <div class="hb">${HB.filter((h) => h.group === 'standard').map(habitBtn).join('')}</div>
   <p class="hint">タップで ○ → △ → × → 空 の順に変わります。</p>
+  <button class="link" data-act="editHabits">習慣を追加・変更する</button>
 </section>
 
 ${mealSection(D)}
@@ -251,6 +252,33 @@ ${todayMoneySection()}
     closeSheet(); render();
     const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
     toast(`予定を取り込みました（${md(r.from)}${r.to !== r.from ? '〜' + md(r.to) : ''}・追加${r.added}・変更${r.updated}・削除${r.removed}${r.bad.length ? `・読めない行${r.bad.length}` : ''}）`);
+  }
+
+  // ---------- 黄金の習慣の追加・変更 ----------
+  // 外した習慣は印を付けるだけ（これまでの○△×は残り、戻すこともできる）
+  function openHabitSheet() {
+    render(); // 後ろの今日画面も合わせる
+    const all = LP.all('habits');
+    const grp = (g) => all.filter((h) => h.group === g && h.active !== false).sort((a, b) => a.order - b.order);
+    const off = all.filter((h) => h.active === false).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    const row = (h, i, L) => `<div class="hed">
+      <input class="fld" value="${esc(h.name)}" data-hname="${h.id}" aria-label="習慣の名前">
+      <select class="fld" data-harea="${h.id}" aria-label="分野"><option value="">—</option>${LP.AREAS.map((a) => `<option value="${a.id}" ${h.areaId === a.id ? 'selected' : ''}>${a.name.slice(0, 2)}</option>`).join('')}</select>
+      <button class="mv" data-act="hMove" data-id="${h.id}" data-n="-1" ${i === 0 ? 'disabled' : ''} aria-label="上へ">↑</button>
+      <button class="mv" data-act="hMove" data-id="${h.id}" data-n="1" ${i === L.length - 1 ? 'disabled' : ''} aria-label="下へ">↓</button>
+      <button class="mv x" data-act="hOff" data-id="${h.id}" aria-label="${esc(h.name)}を外す">外す</button>
+    </div>`;
+    $('sheetIn').innerHTML = `
+      <h3>黄金の習慣を追加・変更</h3>
+      <p class="hint" style="margin:0 0 4px">名前は打つとすぐ保存されます。外しても、これまでの○△×の記録は残ります。</p>
+      <p class="subh">自分の理想の習慣</p>
+      ${grp('custom').map(row).join('') || '<p class="empty">まだありません。</p>'}
+      <div class="add2" style="grid-template-columns:minmax(0,1fr) 48px"><input id="hNew" placeholder="例：6時前に起床" aria-label="新しい習慣" enterkeyhint="done"><button data-act="hAdd" aria-label="習慣を追加">＋</button></div>
+      <p class="subh">定型12項目</p>
+      ${grp('standard').map(row).join('')}
+      ${off.length ? `<p class="subh">外した習慣</p>${off.map((h) => `<div class="kv"><span>${esc(h.name)}</span><button class="link" data-act="hOn" data-id="${h.id}">戻す</button></div>`).join('')}` : ''}
+      <div class="row"><button class="btn pri" data-act="hDone">閉じる</button></div>`;
+    $('sheet').classList.add('open');
   }
 
   function openCounselSheet() {
@@ -1065,6 +1093,31 @@ ${cats.length ? `<section>
       saveDay({ meals: M }); render();
     },
     counsel: () => openCounselSheet(),
+    editHabits: () => openHabitSheet(),
+    hAdd: () => {
+      const name = $('hNew').value.trim();
+      if (!name) return $('hNew').focus();
+      const order = LP.all('habits', (h) => h.group === 'custom').reduce((m, h) => Math.max(m, h.order ?? 0), -1) + 1;
+      LP.add('habits', { name, areaId: null, group: 'custom', order, active: true });
+      openHabitSheet(); $('hNew').focus();
+    },
+    hMove: (el) => {
+      const h = LP.get('habits', el.dataset.id);
+      const L = LP.all('habits', (x) => x.group === h.group && x.active !== false).sort((a, b) => a.order - b.order);
+      const i = L.findIndex((x) => x.id === h.id), j = i + +el.dataset.n;
+      if (j < 0 || j >= L.length) return;
+      [L[i], L[j]] = [L[j], L[i]];
+      L.forEach((x, k) => x.order !== k && LP.update('habits', x.id, { order: k }));
+      openHabitSheet();
+    },
+    hOff: (el) => { LP.update('habits', el.dataset.id, { active: false }); openHabitSheet(); },
+    hOn: (el) => {
+      const h = LP.get('habits', el.dataset.id);
+      const order = LP.all('habits', (x) => x.group === h.group && x.active !== false).length;
+      LP.update('habits', h.id, { active: true, order });
+      openHabitSheet();
+    },
+    hDone: () => { closeSheet(); render(); },
     icalPaste: async () => {
       let t = '';
       try { if (navigator.clipboard && navigator.clipboard.readText) t = await navigator.clipboard.readText(); } catch (e) { t = ''; }
@@ -1201,6 +1254,7 @@ ${cats.length ? `<section>
     if (el.dataset.lin) later('l' + el.dataset.lin, () => LP.onInput[el.dataset.lin.split(':')[0]](el));
     else if (k === 'focus') later(k, () => saveDay({ focus: Object.assign({}, day().focus, { text: el.value }) }));
     else if (k === 'cause' || k === 'nextMove' || k === 'thanks') later(k, () => saveDay({ review: Object.assign({}, day().review, { [k]: el.value }) }));
+    else if (el.dataset.hname) later('h' + el.dataset.hname, () => { const v = el.value.trim(); if (v) { LP.update('habits', el.dataset.hname, { name: v }); render(); } });
     else if (el.dataset.cs) later('cs' + el.dataset.cs, () => saveDay({ counsel: Object.assign({}, day().counsel, { [el.dataset.cs]: el.value }) }));
     else if (k === 'voice') later(k, () => saveDay({ voiceNote: el.value }));
     else if (k === 'inboxUrl' || k === 'inboxToken') later(k, () => LP.setSetting(k, el.value.trim()));
@@ -1226,6 +1280,7 @@ ${cats.length ? `<section>
     if (el.dataset.in === 'focusArea') { saveDay({ focus: Object.assign({}, day().focus, { areaId: el.value || null }) }); }
     else if (el.dataset.in === 'calendarOn' || el.dataset.in === 'zaimOn') { LP.setSetting(el.dataset.in, el.checked); toast(el.checked ? 'オンにしました' : 'オフにしました'); if (el.checked) el.dataset.in === 'zaimOn' ? syncZaim(true) : syncCalendar(LP.today(), true); }
     else if (el.dataset.in === 'moneyShareOn') { LP.setSetting('moneyShareOn', el.checked); render(); if (el.checked) sendMoney(true); else toast('自動送信をオフにしました'); }
+    else if (el.dataset.harea) { LP.update('habits', el.dataset.harea, { areaId: el.value || null }); render(); }
     else if (el.dataset.in === 'birthDate') { LP.setSetting('birthDate', el.value || null); toast('生年月日を保存しました'); }
     else if (el.dataset.in === 'dayStart') { LP.setSetting('dayStartHour', +el.value); toast('変更しました'); }
     else if (el.id === 'fileIn' && el.files[0]) {
@@ -1239,6 +1294,7 @@ ${cats.length ? `<section>
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.id === 'nTx' && !ev.isComposing) act.addTodo();
     if (ev.key === 'Enter' && ev.target.id === 'xTx' && !ev.isComposing) act.addExp();
+    if (ev.key === 'Enter' && ev.target.id === 'hNew' && !ev.isComposing) act.hAdd();
     if (ev.key === 'Escape') closeSheet();
   });
 
