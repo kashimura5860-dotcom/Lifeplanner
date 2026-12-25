@@ -33,7 +33,7 @@
 
 | ストア | id | 主な項目 |
 |---|---|---|
-| settings | 設定名 | `value`（weekStart=1 月曜、dayStartHour、edition、birthDate（生年月日・端末内のみ。年齢は日付の画面は満年齢、年だけの表示はその年に迎える年齢）、birthYear（旧）、lastBackupAt、inboxUrl、inboxToken、inboxSince、assetTargets、hourlyValue、foodTarget{kcal, fiber, salt}（食事の1日の目安）、claudeKey（レシートと食事の読み取りのAPIキー。端末内のみで、バックアップに書き出さない）、moneyShareOn、moneySentAt、moneySentKey（前回送った集計。同じなら送らない）） |
+| settings | 設定名 | `value`（weekStart=1 月曜、dayStartHour、edition、birthDate（生年月日・端末内のみ。年齢は日付の画面は満年齢、年だけの表示はその年に迎える年齢）、birthYear（旧）、lastBackupAt、inboxUrl、inboxToken、inboxSince、assetTargets、hourlyValue、foodTarget{kcal, fiber, salt}（食事の1日の上限と目安）、body{sex, age, height, weight, activity, deficit}（カロリー上限の計算に使う体の数値。年齢は birthDate があればそちらから）、claudeKey（レシートと食事の読み取りのAPIキー。端末内のみで、バックアップに書き出さない）、moneyShareOn、moneySentAt、moneySentKey（前回送った集計。同じなら送らない）） |
 | principles | `年版:種類` 例 `2027:purpose` | `edition`, `kind`（motto/purpose/vision/declaration/value_*/reasons/life/job/contract）, `text` |
 | goals | `年版:分野:期間` 例 `2027:wealth:short` | `edition`, `areaId`, `horizon`（short/mid/long）, `text`（後で `metric`, `target`, `due` を足す） |
 | plans | ランダム。決まった形：`week:週の初日:focus`・`:goal`・`:need:survival|love|power|freedom|fun` / `month:YYYY-MM:focus`・`:goal` / `year:YYYY:focus`・`:check10` | `level`（year/month/week）, `period`（`2027` / `2027-01` / 週の初日 `2027-01-04`）, `kind`（focus/goal/need/q2 第2領域/event 大きな予定/theme テーマ×日/row 年間行動計画/check10）, `text`, `areaId`。q2 は `minutes`・`blockId`（入れた予定）、event は `date`、theme は `from`・`to`（日）・`isFocus`、row は `theme`・`image`・`point`・`fromM`・`toM`・`isFocus`、check10 は `checks{0..9}` |
