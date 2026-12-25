@@ -36,8 +36,9 @@
     LP.all('todos', (t) => t.date === d).sort((a, b) => (a.priority || 'Z').localeCompare(b.priority || 'Z') || a.createdAt.localeCompare(b.createdAt));
   const blocks = (lane, d = cur) => LP.all('blocks', (b) => b.date === d && b.lane === lane).sort((a, b) => a.start.localeCompare(b.start));
   const habits = () => LP.all('habits', (h) => h.active !== false).sort((a, b) => (a.group === b.group ? a.order - b.order : a.group === 'custom' ? -1 : 1));
-  // 食事・出費の今日の達成（0=未記入 1=○ 2=△ 3=×）
-  const gradeMark = (k, d = cur) => ((LP.get('days', d) || {}).grade || {})[k] || 0;
+  // 食事・運動・出費の今日の達成（0=未記入 1=○ 2=△ 3=×）。運動は手で直していなければ、消費カロリーから自動で付く
+  const manualGrade = (k, d = cur) => ((LP.get('days', d) || {}).grade || {})[k] || 0;
+  const gradeMark = (k, d = cur) => manualGrade(k, d) || (k === 'exercise' ? LP.exerciseGrade(d) : 0);
   const gradeBtns = (k, label) => `<div class="grd" role="group" aria-label="${label}の今日の達成">${[1, 2, 3].map((v) => {
     const on = gradeMark(k) === v;
     return `<button class="s${v}${on ? ' on' : ''}" data-act="grade" data-k="${k}" data-v="${v}" aria-pressed="${on}" aria-label="${label} ${LP.MARKS[v]}">${LP.MARKS[v]}</button>`; }).join('')}</div>`;
@@ -211,6 +212,8 @@ ${LP.reflectCard ? LP.reflectCard(cur) : ''}
 </section>
 
 ${mealSection(D)}
+
+${LP.exerciseSection(cur, () => gradeBtns('exercise', '運動'), manualGrade('exercise'))}
 
 ${todayMoneySection()}
 
@@ -401,7 +404,7 @@ ${todayMoneySection()}
     res.forEach((b) => { const k = b.areaId || 'none'; byArea[k] = (byArea[k] || 0) + dur(b); });
     const byNeed = {};
     res.forEach((b) => { const a = LP.area(b.areaId); const k = a ? a.need : '未分類'; byNeed[k] = (byNeed[k] || 0) + dur(b); });
-    const recorded = new Set([...days.map((d) => d.date), ...T.map((t) => t.date), ...logs.map((l) => l.date), ...res.map((b) => b.date)].filter((d) => d <= today));
+    const recorded = new Set([...days.map((d) => d.date), ...T.map((t) => t.date), ...logs.map((l) => l.date), ...res.map((b) => b.date), ...dates.filter(LP.exerciseDay)].filter((d) => d <= today));
     const scores = dates.map((d) => ((LP.get('days', d) || {}).review || {}).score || null);
     const sc = scores.filter((x) => x);
     const heart = Object.fromEntries(LP.HEART.map((h) => [h.id, [0, 0, 0, 0]]));
@@ -501,8 +504,8 @@ ${todayMoneySection()}
 </section>
 
 <section>
-  <h2>食事・出費の達成<em>○=1 △=0.5 ×=0 の平均</em></h2>
-  ${[['meal', '食事'], ['money', '出費']].map(([k, n]) => {
+  <h2>食事・運動・出費の達成<em>○=1 △=0.5 ×=0 の平均</em></h2>
+  ${[['meal', '食事'], ['exercise', '運動'], ['money', '出費']].map(([k, n]) => {
     const c = [0, 0, 0, 0]; S.past.forEach((d) => c[gradeMark(k, d)]++);
     const m = c[1] + c[2] + c[3], rate = m ? Math.round(((c[1] + c[2] * 0.5) / m) * 100) : null;
     return `<div class="kv"><span>${n}</span><span class="n">${rate === null ? '未記入' : `達成度 ${rate}%`}・○${c[1]} △${c[2]} ×${c[3]}</span></div>`
@@ -511,6 +514,8 @@ ${todayMoneySection()}
 </section>
 
 ${LP.foodPeriod(dates)}
+
+${LP.exercisePeriod(dates)}
 
 <section>
   <h2>心（理念）<em>○の日数</em></h2>
@@ -969,14 +974,14 @@ ${cats.length ? `<section>
 </section>
 <section>
   <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
-  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['foods', '食べたもの'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧'], ['learnings', '学びメモ'], ['proposals', 'Museからの提案（未処理）']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k] || 0}件</span></div>`).join('')}
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['foods', '食べたもの'], ['health', '運動'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧'], ['learnings', '学びメモ'], ['proposals', 'Museからの提案（未処理）']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k] || 0}件</span></div>`).join('')}
 </section>
 <section>
   <h2>すべて消す</h2>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.6.2 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.7.0 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1199,7 +1204,13 @@ ${cats.length ? `<section>
     },
     icalDo: () => icalDone($('icTx').value),
     score: (el) => { const rv = Object.assign({}, day().review); rv.score = rv.score === +el.dataset.v ? null : +el.dataset.v; saveDay({ review: rv }); render(); },
-    grade: (el) => { const g = Object.assign({}, day().grade); const v = +el.dataset.v; g[el.dataset.k] = g[el.dataset.k] === v ? 0 : v; saveDay({ grade: g }); render(); },
+    grade: (el) => {
+      const g = Object.assign({}, day().grade), k = el.dataset.k, v = +el.dataset.v;
+      // 自動と同じ印を押したら、手で直した印を外して自動のままにする
+      g[k] = g[k] === v || (k === 'exercise' && v === LP.exerciseGrade(cur)) ? 0 : v;
+      saveDay({ grade: g }); render();
+    },
+    exAuto: () => { saveDay({ grade: Object.assign({}, day().grade, { exercise: 0 }) }); render(); },
     heart: (el) => { const rv = Object.assign({ heart: {} }, day().review); rv.heart = Object.assign({}, rv.heart); rv.heart[el.dataset.k] = ((rv.heart[el.dataset.k] || 0) + 1) % 4; saveDay({ review: rv }); render(); },
     moveToTomorrow: () => {
       const t = ((day().review || {}).nextMove || '').trim();
@@ -1384,7 +1395,7 @@ ${cats.length ? `<section>
 
   // 別ファイルの画面から使う道具
   LP.ui = {
-    $, esc, toast, sim, render, closeSheet, periodFocus, periodKey, periodDates, calOn, pushBlockToCalendar, edition, editions, principle, goalText,
+    $, esc, toast, sim, render, closeSheet, gradeBtns, periodFocus, periodKey, periodDates, calOn, pushBlockToCalendar, edition, editions, principle, goalText,
     view: () => view,
     cur: () => cur,
     openSheet: (html) => { $('sheetIn').innerHTML = html; $('sheetIn').dataset.id = ''; $('sheet').classList.add('open'); },
