@@ -111,8 +111,14 @@
       return `top:calc(${a - H0} * var(--h) + 1px);height:calc(${Math.max(e - a, 0.25)} * var(--h) - 2px)`;
     };
     const blk = (b, cls) => blk0(b, cls + (b.source.kind === 'gcal' ? ' g' : b.source.kind === 'ical' ? ' a' : ''));
-    const blk0 = (b, cls) =>
-      `<button class="blk ${cls}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b><span class="bt">${b.start}–${b.end}</span><i class="rz" aria-hidden="true"></i></button>`;
+    const doneIds = new Set(blocks('result').map((r) => r.planId).filter(Boolean));
+    const blk0 = (b, cls) => {
+      const isPlan = b.lane === 'plan', dn = isPlan && doneIds.has(b.id);
+      return `<button class="blk ${cls}${dn ? ' dn' : ''}" style="${pos(b)}" data-act="editBlock" data-id="${b.id}"><b>${esc(b.title)}</b><span class="bt">${b.start}–${b.end}</span>${isPlan ? `<span class="ok" role="button" data-act="donePlan" data-id="${b.id}" aria-label="${esc(b.title)}を${dn ? '結果から外す' : '予定どおりできた（結果へコピー）'}">✓</span>` : ''}<i class="rz" aria-hidden="true"></i></button>`;
+    };
+    const resNow = blocks('result');
+    const ovl = (x, y) => Math.min(LP.toMin(x.end), LP.toMin(y.end)) - Math.max(LP.toMin(x.start), LP.toMin(y.start)) > 0;
+    const openPlans = blocks('plan').filter((b) => !doneIds.has(b.id) && !resNow.some((r) => ovl(b, r)) && (cur < LP.today() || (cur === LP.today() && LP.toMin(b.end) <= new Date().getHours() * 60 + new Date().getMinutes())));
 
     view.innerHTML = `
 <header>
@@ -171,7 +177,8 @@ ${LP.reflectCard ? LP.reflectCard(cur) : ''}
 
 <section id="sTl">
   <h2>予定と結果<em>${calOn() ? 'Googleカレンダー連携中・' : ''}空いている所をタップで追加</em></h2>
-  <button class="btn sm" style="margin:-4px 0 8px" data-act="icalPaste">＋ Appleカレンダーから貼り付け</button>
+  <div class="row" style="margin:-4px 0 8px;flex-wrap:wrap"><button class="btn sm" data-act="icalPaste">＋ Appleカレンダーから貼り付け</button>${openPlans.length ? `<button class="btn sm" data-act="doneAll">終わった予定${openPlans.length}件を結果へ</button>` : ''}</div>
+  <p class="hint" style="margin:-2px 0 8px">予定の右上の ✓ を押すと、予定どおりできたとして結果にコピーします。もう一度押すと外れます。</p>
   ${(() => { const ad = [...new Set([...(allDay[cur] || []), ...(D.icalAllDay || [])])];
     return ad.length ? `<div class="meta" style="margin-bottom:8px">${ad.map((t) => `<span class="chip">終日 ${esc(t)}</span>`).join('')}</div>` : ''; })()}
   <div class="tl">
@@ -943,7 +950,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.6 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.7 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -992,6 +999,7 @@ ${cats.length ? `<section>
     toast(`${start}–${end} に${d.mode === 'move' ? '動かしました' : '変えました'}`);
   }
   document.addEventListener('pointerdown', (ev) => {
+    if (ev.target.closest('.ok')) return; // ✓ はドラッグしない
     const el = ev.target.closest('.blk');
     if (!el || ev.button > 0) return;
     const rz = ev.target.closest('.rz');
@@ -1087,6 +1095,26 @@ ${cats.length ? `<section>
         if ($('bG') && $('bG').checked) pushBlockToCalendar(b, 'add');
       }
       closeSheet(); render();
+    },
+    donePlan: (el, ev) => {
+      ev.stopPropagation();
+      const p = LP.get('blocks', el.dataset.id);
+      const linked = LP.all('blocks', (r) => r.lane === 'result' && r.planId === p.id);
+      if (linked.length) { linked.forEach((r) => LP.remove('blocks', r.id)); render(); return toast('結果から外しました'); }
+      LP.add('blocks', { date: p.date, lane: 'result', title: p.title, start: p.start, end: p.end, areaId: p.areaId, planId: p.id });
+      render(); toast('予定どおり、結果に入れました');
+    },
+    doneAll: () => {
+      const res = blocks('result');
+      const ov = (a, b) => Math.min(LP.toMin(a.end), LP.toMin(b.end)) - Math.max(LP.toMin(a.start), LP.toMin(b.start)) > 0;
+      const nowMin = cur === LP.today() ? new Date().getHours() * 60 + new Date().getMinutes() : 24 * 60;
+      let n = 0;
+      blocks('plan').forEach((p) => {
+        if (LP.toMin(p.end) > nowMin || res.some((r) => r.planId === p.id || ov(p, r))) return; // 結果をもう書いた時間は触らない
+        LP.add('blocks', { date: p.date, lane: 'result', title: p.title, start: p.start, end: p.end, areaId: p.areaId, planId: p.id });
+        n++;
+      });
+      render(); toast(n ? `${n}件を結果に入れました` : '結果に入れる予定はありませんでした');
     },
     asPlanned: (el) => {
       const p = LP.get('blocks', el.dataset.id);
