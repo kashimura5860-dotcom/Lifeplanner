@@ -36,6 +36,11 @@
     LP.all('todos', (t) => t.date === d).sort((a, b) => (a.priority || 'Z').localeCompare(b.priority || 'Z') || a.createdAt.localeCompare(b.createdAt));
   const blocks = (lane, d = cur) => LP.all('blocks', (b) => b.date === d && b.lane === lane).sort((a, b) => a.start.localeCompare(b.start));
   const habits = () => LP.all('habits', (h) => h.active !== false).sort((a, b) => (a.group === b.group ? a.order - b.order : a.group === 'custom' ? -1 : 1));
+  // 食事・出費の今日の達成（0=未記入 1=○ 2=△ 3=×）
+  const gradeMark = (k, d = cur) => ((LP.get('days', d) || {}).grade || {})[k] || 0;
+  const gradeBtns = (k, label) => `<div class="grd" role="group" aria-label="${label}の今日の達成">${[1, 2, 3].map((v) => {
+    const on = gradeMark(k) === v;
+    return `<button class="s${v}${on ? ' on' : ''}" data-act="grade" data-k="${k}" data-v="${v}" aria-pressed="${on}" aria-label="${label} ${LP.MARKS[v]}">${LP.MARKS[v]}</button>`; }).join('')}</div>`;
   const habitMark = (hid, d = cur) => (LP.get('habitLogs', `${d}:${hid}`) || {}).mark || 0;
 
   // 週・月の最重点（plans に1件ずつ）
@@ -253,6 +258,7 @@ ${todayMoneySection()}
     const n = LP.MEALS.reduce((s, m) => s + LP.FOOD_GROUPS.filter((g) => isOn(m, g)).length, 0);
     return `<section>
   <h2>食事</h2>
+  <div class="grow"><span>今日の達成</span>${gradeBtns('meal', '食事')}</div>
   ${LP.foodDay(cur)}
   <p class="subh">食事バランス ${n}/12</p>
   <div class="meal">
@@ -494,6 +500,16 @@ ${todayMoneySection()}
     : `<div class="kv"><span>${esc(h.name)}</span><span class="n">○${c[1]} △${c[2]} ×${c[3]}</span></div>${bar(pct(c[1], S.past.length), 'g')}`).join('')}
 </section>
 
+<section>
+  <h2>食事・出費の達成<em>○=1 △=0.5 ×=0 の平均</em></h2>
+  ${[['meal', '食事'], ['money', '出費']].map(([k, n]) => {
+    const c = [0, 0, 0, 0]; S.past.forEach((d) => c[gradeMark(k, d)]++);
+    const m = c[1] + c[2] + c[3], rate = m ? Math.round(((c[1] + c[2] * 0.5) / m) * 100) : null;
+    return `<div class="kv"><span>${n}</span><span class="n">${rate === null ? '未記入' : `達成度 ${rate}%`}・○${c[1]} △${c[2]} ×${c[3]}</span></div>`
+      + (level === 'week' ? `<div class="dots" style="margin:2px 0 6px">${dates.map((d) => { const v = gradeMark(k, d); return `<i class="s${v}" title="${md(d)}">${LP.MARKS[v] || '・'}</i>`; }).join('')}</div>` : bar(rate || 0, 'g'));
+  }).join('')}
+</section>
+
 ${LP.foodPeriod(dates)}
 
 <section>
@@ -538,6 +554,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     return `
 <section id="sMoney">
   <h2>出費<em class="n total">${LP.yen(sumAmt(L))}</em></h2>
+  <div class="grow"><span>今日の達成</span>${gradeBtns('money', '出費')}</div>
   ${L.length ? `<ul class="exp">${L.map((e) => expRow(e)).join('')}</ul>${k3Bar(L)}` : '<p class="empty">まだありません。</p>'}
   <div class="add2">
     <input id="xAmt" type="number" inputmode="numeric" placeholder="金額" aria-label="金額">
@@ -1182,6 +1199,7 @@ ${cats.length ? `<section>
     },
     icalDo: () => icalDone($('icTx').value),
     score: (el) => { const rv = Object.assign({}, day().review); rv.score = rv.score === +el.dataset.v ? null : +el.dataset.v; saveDay({ review: rv }); render(); },
+    grade: (el) => { const g = Object.assign({}, day().grade); const v = +el.dataset.v; g[el.dataset.k] = g[el.dataset.k] === v ? 0 : v; saveDay({ grade: g }); render(); },
     heart: (el) => { const rv = Object.assign({ heart: {} }, day().review); rv.heart = Object.assign({}, rv.heart); rv.heart[el.dataset.k] = ((rv.heart[el.dataset.k] || 0) + 1) % 4; saveDay({ review: rv }); render(); },
     moveToTomorrow: () => {
       const t = ((day().review || {}).nextMove || '').trim();
