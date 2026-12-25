@@ -1,7 +1,8 @@
 /* 食べたもののカロリーと栄養の概算
- * 文字・写真（料理、栄養成分表示、レシート）・登録済みレシートの品目から、Claudeが1品ずつ概算する。
+ * ふだんは、打った文字を食べ物の表（foodtable.js）と照合し、大中小を選ぶだけで、その場で概算する。
+ * 写真（料理、栄養成分表示、レシート）や、くわしく計算したいときは、Claudeが1品ずつ概算する。
  * 読み取り方はレシートと同じ2通り：APIキーがあれば直接、なければClaudeアプリに頼んで返事を貼り付ける。
- * 必ず確認画面で直してから保存する。写真は残さない。
+ * Claudeの結果は確認画面で直してから保存する。写真は残さない。
  * 栄養の値は「amount を全部食べたとき」の量で持ち、食べた割合 portion を掛けて集計する */
 (function () {
   const LP = (window.LP = window.LP || {});
@@ -21,7 +22,7 @@
     { id: 'salt', name: '塩分', unit: 'g' },
   ];
   const KEYS = ['kcal', ...NUT.map((n) => n.id)];
-  const PORTIONS = [[0.25, '1/4'], [0.33, '1/3'], [0.5, '半分'], [1, '全部'], [1.5, '1.5倍'], [2, '2倍']];
+  const PORTIONS = [[0.25, '1/4'], [0.33, '1/3'], [0.5, '半分'], [0.7, '小（0.7倍）'], [1, '中（普通）'], [1.4, '大（1.4倍）'], [1.8, '特盛（1.8倍）'], [2, '2倍']];
   // 「日本人の食事摂取基準（2025年版）」の目標量（30〜49歳）。食物繊維と塩分の初期値は男性の値で、画面から変えられる
   const RATIO = { protein: [13, 20], fat: [20, 30], carb: [50, 65] };
   const PER_G = { protein: 4, fat: 9, carb: 4 };
@@ -146,7 +147,7 @@
     return P.n || P.goal ? `<div class="kv"><span>${lv === 'week' ? 'この週' : 'この月'}の合計</span><span class="n">${kc(P.T.kcal)}${P.goal ? ` / 目標 ${kc(P.goal)}` : ''} kcal</span></div>` : '';
   }).join('')}
   <div class="row"><button class="btn" data-act="fdNew">＋ 食べたものを入れる</button></div>
-  <p class="hint">文字・写真・レシートから、カロリーと栄養の目安を出します。<button class="link" data-act="fdTarget">1日の上限と目安を変える</button></p>`;
+  <p class="hint">名前を打つだけで、カロリーと栄養の目安を出します。<button class="link" data-act="fdTarget">1日の上限と目安を変える</button></p>`;
   };
 
   /** 週・月の振り返り：合計と目標、記録のある日だけの1日平均 */
@@ -169,7 +170,7 @@
 
   // ---------- 入力 ----------
   let job = 0;       // 閉じた後に届いた結果を捨てるための番号
-  let draft = null;  // { date, meal, text, images }：計算に失敗しても書いた内容を残す
+  let draft = null;  // { date, meal, text, images, sizes・kinds: 打った品ごとに選んだ大きさと種類 }：計算に失敗しても書いた内容を残す
   let form = null;   // { id: 直す記録（なければ新規）, items, ai }
 
   const open = (html) => { U().openSheet(html); $('sheetIn').scrollTop = 0; };
@@ -198,36 +199,66 @@
       .sort((a, b) => b.date.localeCompare(a.date));
   };
 
+  /** 前に自分で直した値や、選んだ種類を覚えておいて使う。表にない料理は、前にClaudeが出した値も使う */
+  const past = (name, inTable) => {
+    const k = LP.foodKey(name);
+    const i = LP.all('foods').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).flatMap((f) => f.items)
+      .find((x) => x.kcal != null && x.kind !== SKIP && (x.own || x.kind || !inTable) && LP.foodKey(x.name) === k);
+    return i && Object.assign(Object.fromEntries(KEYS.map((n) => [n, (i[n] || 0) / (i.q || 1)])), { unit: i.unit || '1人前', g: i.g || 0, groups: i.groups || [] });
+  };
+  const SKIP = 'skip';
+  const guess = (raw, kind) => (kind === SKIP
+    ? Object.assign(LP.foodGuess(raw), { amount: '', portion: 1, groups: [], unknown: false, kind }, Object.fromEntries(KEYS.map((n) => [n, 0])))
+    : LP.foodGuess(raw, { kind, past }));
+  const sizeSeg = (it, act, i) => `<span class="sz">${LP.FOOD_SIZES.map(([n, v]) => `<button class="${it.portion === v ? 'on' : ''}" data-act="${act}" data-i="${i}" data-v="${v}" aria-pressed="${it.portion === v}" aria-label="${esc(it.name)}の量 ${n}">${n}</button>`).join('')}</span>`;
+  const kindSel = (i) => `<select class="fld" data-fdkind="${i}" aria-label="近い種類"><option value="">表にない料理です。近い種類を選ぶ</option>${LP.FOOD_KINDS.map((k) => `<option>${k}</option>`).join('')}<option value="${SKIP}">計算に入れない</option></select>`;
+
+  /** 打った文字を1品ずつにして、選んだ大きさと種類を重ねる */
+  const typed = () => LP.foodSplit(draft.text).map((raw) => {
+    const it = guess(raw, draft.kinds[raw]);
+    if (draft.sizes[raw]) it.portion = draft.sizes[raw];
+    return Object.assign(it, { raw });
+  });
+  const nutLine = (T) => NUT.map((n) => `${n.name} ${r1(T[n.id])}g`).join('・');
+  function live() {
+    const L = typed(), T = sum(L);
+    $('fdLive').innerHTML = !L.length ? '' : `<ul class="lv">${L.map((it, i) => `<li><span class="nm">${esc(it.name)}<small>${esc(it.amount)}</small></span>${it.unknown ? '' : sizeSeg(it, 'fdLSize', i)}<b class="n">${it.unknown ? '—' : kc(it.kcal * it.portion)}</b>${it.unknown ? kindSel(i) : ''}</li>`).join('')}</ul>
+      <div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal</div><p class="hint n">${nutLine(T)}</p>`;
+  }
+
   function openInput() {
     const key = LP.setting('claudeKey'), n = draft.images.length, US = usual();
     open(`
       <h3>食べたものを入れる</h3>
       ${mealSeg(draft.meal)}
-      <label class="fl" for="fdT">食べたもの（量も書くと近くなります）</label>
-      <textarea class="t" id="fdT" rows="3" placeholder="例：牛丼並、味噌汁、サラダ半分">${esc(draft.text)}</textarea>
-      <div class="row">
+      <label class="fl" for="fdT">食べたもの（名前だけで計算します）</label>
+      <textarea class="t" id="fdT" rows="2" placeholder="例：牛丼大盛、味噌汁、サラダ">${esc(draft.text)}</textarea>
+      <div id="fdLive"></div>
+      <div class="row"><button class="btn ${n ? '' : 'pri'}" data-act="fdQuick">保存</button><button class="btn" data-act="fdDetail">細かく直す</button></div>
+      ${key || receipts().length ? `<div class="row">
         ${key ? `<button class="btn" data-act="fdPhoto">${n ? `写真${n}枚・選び直す` : '写真を付ける'}</button>` : ''}
         ${receipts().length ? '<button class="btn" data-act="fdReceipts">レシートから選ぶ</button>' : ''}
-      </div>
-      ${key ? `<div class="row"><button class="btn pri" data-act="fdCalc">カロリーと栄養を計算</button></div>
-      <p class="hint">写真は料理のほか、栄養成分表示やレシートでもかまいません。</p>` : `
+      </div>` : ''}
+      ${key ? `<div class="row"><button class="btn ${n ? 'pri' : ''}" data-act="fdCalc">${n ? '写真から計算' : 'Claudeにくわしく計算してもらう'}</button></div>` : ''}
+      ${US.length ? `<label class="fl">前に入れた食事から</label><ul class="fdl">${US.map((f) => `<li><button class="tt" data-act="fdAgain" data-id="${f.id}"><span>＋</span><span>${esc(label(f))}</span><span class="n">${kc(sum(f.items).kcal)}</span></button></li>`).join('')}</ul>` : ''}
+      ${key ? '' : `<details class="fdmore"><summary>写真から計算する（Claudeアプリを使う）</summary>
       <ol class="rcst">
         <li><button class="btn sm" data-act="fdCopy">依頼文をコピー</button>（上に書いた文字も入ります）</li>
-        <li>Claudeアプリに貼って送る。料理・栄養成分表示・レシートの写真も付けられます</li>
+        <li>Claudeアプリに貼り、料理・栄養成分表示・レシートの写真を付けて送る</li>
         <li>返ってきた文字をコピーして、下に貼る</li>
       </ol>
       <textarea class="t" id="fdP" rows="3" placeholder='{"foods":[…]}' aria-label="Claudeの返事"></textarea>
-      <div class="row"><button class="btn pri" data-act="fdPaste">内容を確認する</button></div>`}
-      ${US.length ? `<label class="fl">前に入れた食事から</label><ul class="fdl">${US.map((f) => `<li><button class="tt" data-act="fdAgain" data-id="${f.id}"><span>＋</span><span>${esc(label(f))}</span><span class="n">${kc(sum(f.items).kcal)}</span></button></li>`).join('')}</ul>` : ''}
-      <div class="row"><button class="btn" data-act="fdManual">手で入力する</button><button class="btn" data-act="fdClose">閉じる</button></div>
-      ${key ? '' : '<p class="hint">設定でAPIキーを入れると、アプリの中だけで計算できます。</p>'}`);
+      <div class="row"><button class="btn" data-act="fdPaste">内容を確認する</button></div></details>`}
+      <p class="hint">一般的な作り方と量での、ざっくりした目安です。</p>
+      <div class="row"><button class="btn" data-act="fdClose">閉じる</button></div>`);
+    live();
   }
   const keepText = () => { if (draft && $('fdT')) draft.text = $('fdT').value.trim(); };
 
   function openReceipts() {
     open(`
       <h3>レシートから選ぶ</h3>
-      <p class="hint" style="margin:0">この食事で食べたものにチェックしてください。家族の分や一部だけ食べた分は、次の確認画面で割合を選べます。</p>
+      <p class="hint" style="margin:0">この食事で食べたものにチェックしてください。家族の分や一部だけ食べた分は、大・中・小や「細かく直す」で調整できます。</p>
       ${receipts().map((e) => `<label class="fl">${+e.date.slice(5, 7)}/${+e.date.slice(8)} ${esc(e.payee || '（店名なし）')}</label>
         ${e.items.filter((i) => i.name && !(i.amount < 0) && !/^消費税/.test(i.name)).map((i) => `<label class="sw"><input type="checkbox" data-fdpick value="${esc(i.name)}"> <span>${esc(i.name)}</span></label>`).join('')}`).join('')}
       <div class="row"><button class="btn pri" data-act="fdPick">選んだものを入れる</button><button class="btn" data-act="fdBack">戻る</button></div>`);
@@ -286,7 +317,7 @@
         <h3>計算できませんでした</h3>
         <p>${esc(e.message)}</p>
         <div class="row"><button class="btn pri" data-act="fdRetry">もう一度</button><button class="btn" data-act="fdBack">内容を直す</button></div>
-        <div class="row"><button class="btn" data-act="fdManual">手で入力する</button><button class="btn" data-act="fdClose">閉じる</button></div>`);
+        <div class="row"><button class="btn" data-act="fdClose">閉じる</button></div>`);
     }
   }
 
@@ -311,40 +342,62 @@
   const blank = () => ({ name: '', amount: '', portion: 1, groups: [] });
   const itemRow = (it, i) => `<li data-i="${i}">
     <div class="fd1"><input class="fld" data-fd="name" value="${esc(it.name)}" placeholder="料理・食品" aria-label="料理・食品"><button class="rcx" data-act="fdDelItem" aria-label="この行を消す">×</button></div>
-    <div class="fd2">
-      <input class="fld" data-fd="amount" value="${esc(it.amount)}" placeholder="量" aria-label="量">
-      <select class="fld" data-fd="portion" aria-label="食べた割合">${(PORTIONS.some(([v]) => v === it.portion) ? PORTIONS : [...PORTIONS, [it.portion, `${it.portion}倍`]]).map(([v, n]) => `<option value="${v}" ${v === it.portion ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label><input class="fld n" data-fd="kcal" type="number" inputmode="decimal" min="0" value="${it.kcal ?? ''}" aria-label="カロリー（kcal）">kcal</label>
-    </div>
-    <details><summary>栄養と食品の群</summary>
-      <div class="fd3">${NUT.map((n) => `<label>${n.name}<input class="fld n" data-fd="${n.id}" type="number" inputmode="decimal" min="0" step="0.1" value="${it[n.id] ?? ''}"></label>`).join('')}</div>
+    ${rowBody(it, i)}</li>`;
+  const rowBody = (it, i, isOpen) => `<div class="fdb">
+    <div class="fd2">${it.kcal == null && it.name ? kindSel(i) : `${sizeSeg(it, 'fdSize', i)}<b class="n" data-fdk>${kcalText(it)}</b>`}</div>
+    <details ${isOpen ? 'open' : ''}><summary>数字を細かく直す</summary>
+      <div class="fd3">
+        <label>量<input class="fld" data-fd="amount" value="${esc(it.amount)}"></label>
+        <label>食べた割合<select class="fld" data-fd="portion">${(PORTIONS.some(([v]) => v === it.portion) ? PORTIONS : [...PORTIONS, [it.portion, `${it.portion}倍`]]).map(([v, n]) => `<option value="${v}" ${v === it.portion ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>中のkcal<input class="fld n" data-fd="kcal" type="number" inputmode="decimal" min="0" value="${it.kcal ?? ''}"></label>
+        ${NUT.map((n) => `<label>${n.name}<input class="fld n" data-fd="${n.id}" type="number" inputmode="decimal" min="0" step="0.1" value="${it[n.id] ?? ''}"></label>`).join('')}
+      </div>
       <div class="fd4">${LP.FOOD_GROUPS.map((g) => `<label><input type="checkbox" data-fd="g:${g.id}" ${(it.groups || []).includes(g.id) ? 'checked' : ''}> ${g.name}</label>`).join('')}</div>
-    </details></li>`;
+    </details></div>`;
+  const kcalText = (it) => (it.kcal == null ? '—' : `約${kc(it.kcal * it.portion)} kcal`);
 
   function openForm(items, { id = null, note = '', ai = false } = {}) {
     form = { id, ai, note, items: items.map((i) => Object.assign({}, i, { was: i.kcal, groups: [...(i.groups || [])] })) };
     open(`
       <h3>${id ? '食べたものを直す' : '内容を確認'}</h3>
       ${mealSeg(draft.meal)}
-      <label class="fl">カロリーは全部食べたときの値です。食べた割合を選ぶと合計に反映されます</label>
+      <label class="fl">量は大・中・小から選びます</label>
       <ul class="fdi" id="fdL">${form.items.map(itemRow).join('')}</ul>
       <button class="link" data-act="fdAddItem">＋ 1品足す</button>
       <div id="fdSum" aria-live="polite"></div>
       ${note ? `<p class="hint">${esc(note)}</p>` : ''}
-      <p class="hint">数字は目安です。カロリーを直すと、その品の栄養も同じ割合で変わります。</p>
+      <p class="hint">数字は目安です。直した値は覚えておき、次に同じ名前を打ったときに使います。</p>
       <div class="row"><button class="btn pri" data-act="fdSave">保存</button>${id ? '<button class="btn dan" data-act="fdDel">この食事を消す</button>' : ''}<button class="btn" data-act="fdClose">閉じる</button></div>`);
     total();
   }
   function total() {
     const T = sum(form.items);
-    $('fdSum').innerHTML = `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal</div><p class="hint n">${NUT.map((n) => `${n.name} ${r1(T[n.id])}g`).join('・')}</p>`;
+    $('fdSum').innerHTML = `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal</div><p class="hint n">${nutLine(T)}</p>`;
+    [...$('fdL').children].forEach((li) => { const b = li.querySelector('[data-fdk]'); if (b) b.textContent = kcalText(form.items[+li.dataset.i]); });
+  }
+  /** 名前や種類が変わった品を表から引き直し、名前の欄はそのままに、下の部分だけ描き直す */
+  function reguess(li, kind) {
+    const i = +li.dataset.i, it = form.items[i], g = guess(it.name, kind);
+    if (it.name === '' || g.unknown) Object.assign(it, { amount: '', groups: [], src: 'table' }, Object.fromEntries(KEYS.map((k) => [k, null])));
+    else { Object.assign(it, g, { name: it.name }); if (!kind) delete it.kind; }
+    delete it.base; it.was = it.kcal;
+    redraw(li, i);
+  }
+  function redraw(li, i) {
+    const b = li.querySelector('.fdb');
+    b.outerHTML = rowBody(form.items[i], i, b.querySelector('details').open);
+    total();
   }
   function edit(el) {
     const li = el.closest('li'), it = form.items[+li.dataset.i], k = el.dataset.fd;
     if (k.startsWith('g:')) it.groups = LP.FOOD_GROUPS.map((g) => g.id).filter((g) => (g === k.slice(2) ? el.checked : it.groups.includes(g)));
-    else if (k === 'portion') it.portion = +el.value;
-    else if (k === 'name' || k === 'amount') it[k] = el.value.trim();
-    else {
+    else if (k === 'portion') { it.portion = +el.value; return redraw(li, +li.dataset.i); }
+    else if (k === 'amount') it.amount = el.value.trim();
+    else if (k === 'name') {
+      it.name = el.value.trim();
+      if (!it.own && (it.src === 'table' || it.kcal == null)) return reguess(li); // 自分で直した値やClaudeの値は、名前を変えても残す
+    } else {
+      it.own = true;
       it[k] = num(el.value);
       if (k !== 'kcal') it.touched = true;
       // 打っている途中の値（250の「2」など）で崩れないよう、いつも開いたときの値から計算する
@@ -361,10 +414,12 @@
   }
 
   function save() {
-    const items = form.items.filter((i) => i.name || i.kcal != null).map(({ base, was, touched, ...i }) => i);
+    const items = form.items.filter((i) => i.name || i.kcal != null).map(({ base, was, touched, raw, unknown, ...i }) => i);
     if (!items.length) return U().toast('食べたものを入れてください');
+    const un = items.find((i) => i.kcal == null);
+    if (un) return U().toast(`「${un.name}」に近い種類を選んでください`);
     const f = { date: draft.date, meal: draft.meal, items, note: form.note };
-    if (form.id) LP.update('foods', form.id, f); else LP.add('foods', f, { kind: form.ai ? 'ai' : 'manual' });
+    if (form.id) LP.update('foods', form.id, f); else LP.add('foods', f, { kind: form.ai ? 'ai' : items.every((i) => i.src === 'table' && !i.own) ? 'table' : 'manual' });
     const msg = form.id ? '直しました' : '食事を入れました';
     close(); U().render(); U().toast(msg);
   }
@@ -410,7 +465,7 @@
   }
 
   Object.assign(LP.acts, {
-    fdNew: () => { reset(); const date = U().cur(); draft = { date, meal: guessMeal(date), text: '', images: [] }; openInput(); },
+    fdNew: () => { reset(); const date = U().cur(); draft = { date, meal: guessMeal(date), text: '', images: [], sizes: {}, kinds: {} }; openInput(); $('fdT').focus(); },
     fdMeal: (el) => { draft.meal = el.dataset.v; [...$('fdM').children].forEach((b) => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }); },
     fdPhoto: () => { keepText(); input.click(); },
     fdCalc: () => { keepText(); calc(); },
@@ -434,7 +489,16 @@
       openForm(R.items, { note: R.note, ai: true });
     },
     fdAgain: (el) => openForm(LP.get('foods', el.dataset.id).items),
-    fdManual: () => openForm([blank()]),
+    fdQuick: () => {
+      keepText();
+      const L = typed();
+      if (!L.length) return U().toast(draft.images.length ? '「写真から計算」を押してください' : '食べたものを書いてください');
+      form = { id: null, ai: false, note: '', items: L };
+      save();
+    },
+    fdDetail: () => { keepText(); const L = typed(); openForm(L.length ? L : [blank()]); },
+    fdLSize: (el) => { draft.sizes[typed()[+el.dataset.i].raw] = +el.dataset.v; live(); },
+    fdSize: (el) => { form.items[+el.dataset.i].portion = +el.dataset.v; redraw(el.closest('li'), +el.dataset.i); },
     fdEdit: (el) => { reset(); const f = LP.get('foods', el.dataset.id); draft = { date: f.date, meal: f.meal, text: '', images: [] }; openForm(f.items, { id: f.id, note: f.note }); },
     fdAddItem: () => { form.items.push(blank()); $('fdL').insertAdjacentHTML('beforeend', itemRow(blank(), form.items.length - 1)); $('fdL').lastElementChild.querySelector('input').focus(); },
     fdDelItem: (el) => { const li = el.closest('li'); form.items[+li.dataset.i] = blank(); li.remove(); total(); },
@@ -449,6 +513,12 @@
     },
   });
   document.addEventListener('input', (ev) => { if (ev.target.dataset && ev.target.dataset.fd && form && $('fdL')) edit(ev.target); });
+  document.addEventListener('input', (ev) => { if (ev.target.id === 'fdT' && draft) { draft.text = ev.target.value; live(); } });
+  document.addEventListener('change', (ev) => {
+    const i = ev.target.dataset && ev.target.dataset.fdkind;
+    if (i == null || !ev.target.value) return;
+    if ($('fdLive')) { draft.kinds[typed()[+i].raw] = ev.target.value; live(); } else reguess(ev.target.closest('li'), ev.target.value);
+  });
   document.addEventListener('input', (ev) => { if (ev.target.dataset && 'fg' in ev.target.dataset && $('fgOut')) showPlan(true); });
   // シートの外側をタップするかEscで閉じたときも、計算中の結果や写真を捨てる
   document.addEventListener('click', (ev) => { if (ev.target.id === 'sheet') reset(); });
