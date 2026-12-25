@@ -322,3 +322,14 @@ body.dragging{overflow:hidden;touch-action:none}
 .fd4{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:14px}
 .fd4 input{width:18px;height:18px;vertical-align:-3px}
 .blk.drag .rz::after{opacity:1;background:var(--acc);width:28px;margin-left:-14px}
+/* Museからの提案 */
+.musebox{border-left:4px solid var(--acc)}
+.props{list-style:none;margin:0;padding:0}
+.prop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.prop:first-child{border-top:0;padding-top:2px}
+.prop-main{min-width:0}
+.prop-main b{font-size:15px;line-height:1.45}
+.prop-main small{display:block;font-size:12.5px;color:var(--sub);margin-top:2px;line-height:1.45}
+.prop-main small.warn{color:var(--acc);font-weight:600}
+.prop-btns{display:flex;gap:6px}
+.prop-btns .btn{min-height:40px}
