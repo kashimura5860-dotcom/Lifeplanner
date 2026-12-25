@@ -49,7 +49,7 @@
 | reviews | `week:週の初日` / `month:YYYY-MM` | `level`, `period`, `answers`（週：good/bad/waste/nextGoal、月：achieve/effective/ineffective/redo/nextMonth） |
 | lists | ランダム（マンダラは `mandala:main` / `mandala:0`〜`7`） | `kind`（history 100年史 / family 家族 / wish やりたいこと / strength 長所 / win 勝利 / mandala 思考拡張シート）, `text`, `order`。history は `year`、family は `birthYear`、wish は `done`・`doneAt`、win は `date`、mandala は `center`・`cells[8]`。年版は持たない |
 | learnings | ランダム | `date`, `title`, `origin`（研修名・書名など）, `body`, `summary`, `actions`, `areaIds`, `tags` |
-| proposals | ランダム | Museからの提案。`kind`（todo/block/expense/food/learning/dayPatch）, `payload`（入れる先の記録の項目）, `reason`, `sourceLabel`, `confidence`（high/medium/low）, `expiresAt`, `status`（pending/accepted/rejected）, `appRecordId`（確定先の記録ID）。確定・破棄したら `deleted` の印を付けて残し、同じ受け箱の行を二重に取り込まない。`source.kind = muse`、`externalId` = 受け箱の行ID |
+| proposals | ランダム | Museからの提案。`kind`（todo/block/expense/food/learning/dayPatch）, `payload`（入れる先の記録の項目）, `reason`, `sourceLabel`, `confidence`（high/medium/low）, `expiresAt`, `status`（pending/accepted/rejected）, `appRecordId`（確定先の記録ID）。確定・破棄したら `deleted` の印を付けて残し、同じ受け箱の行を二重に取り込まない。`source.kind = muse`、`externalId` = 受け箱の行ID。カレンダー同期の予定は `block` の `op`（upsert/delete）で更新・削除し、終日予定は `dayPatch.icalAllDay` で置き換える |
 
 ## 3. 時間の単位
 
