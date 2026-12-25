@@ -340,3 +340,10 @@ body.dragging{overflow:hidden;touch-action:none}
 .prop-main small.warn{color:var(--acc);font-weight:600}
 .prop-btns{display:flex;gap:6px}
 .prop-btns .btn{min-height:40px}
+/* 運動 */
+.exr{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center}
+.exf{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;font-size:13px;color:var(--sub)}
+.exf em{font-style:normal}
+.exr .seg{margin-top:0;gap:4px}
+.exr .seg button{height:44px;font-size:13px;padding:0}
+.grow .link{margin-left:6px}
