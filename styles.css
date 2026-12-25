@@ -173,6 +173,8 @@ nav.tabs a{font-size:11px}
 .vhero{background:var(--hd);color:var(--hdink)}
 .vhero .motto{font-size:15px;letter-spacing:.3em;color:var(--acc);font-weight:700;margin-bottom:8px}
 .vhero .lbl{font-size:12px;opacity:.7;font-weight:600;margin-top:10px}
+.thero{padding:0 0 14px;margin:0 0 12px;border-bottom:1px solid rgba(255,255,255,.15);border-radius:0;box-shadow:none}
+.thero .motto{margin-bottom:0}
 .big2{font-size:19px;font-weight:700;line-height:1.6}
 .mid2{font-size:15px;line-height:1.7}
 .body{font-size:15px;line-height:1.75}

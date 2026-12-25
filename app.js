@@ -90,7 +90,8 @@
     const dt = LP.parseYmd(cur);
     const isToday = cur === LP.today();
     const age = LP.ageOn(cur);
-    const motto = principle('motto'), purpose = principle('purpose'), decl = principle('declaration');
+    const motto = principle('motto'), purpose = principle('purpose'), vision = principle('vision'), decl = principle('declaration');
+    const nlb = (t) => esc(t).replace(/\n/g, '<br>');
     const T = todos();
     const done = T.filter((t) => t.done).length;
     const todoMin = T.filter((t) => !t.done).reduce((s, t) => s + (+t.minutes || 0), 0);
@@ -122,7 +123,11 @@
 
     view.innerHTML = `
 <header>
-  ${motto || purpose ? `<div class="creed"><b>${esc(motto)}</b><span>${esc(purpose)}</span></div>` : ''}
+  ${motto || purpose || vision ? `<div class="vhero thero">
+    ${motto ? `<p class="motto">${esc(motto)}</p>` : ''}
+    ${purpose ? `<p class="lbl">人生の目的</p><p class="big2">${nlb(purpose)}</p>` : ''}
+    ${vision ? `<p class="lbl">人生のビジョン</p><p class="mid2">${nlb(vision)}</p>` : ''}
+  </div>` : ''}
   <div class="dnav">
     <button class="ar" data-act="day" data-n="-1" aria-label="前の日">‹</button>
     <h1 class="n">${dt.getMonth() + 1}月${dt.getDate()}日<small>（${LP.WD[dt.getDay()]}）</small></h1>
@@ -952,7 +957,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.11 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.12 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
