@@ -143,6 +143,7 @@
 </header>
 ${empty ? `<div class="banner">理念・目的・目標がまだ空です。「設定」から初期データを読み込むか、「ビジョン」→「直す」で入力してください。</div>` : ''}
 ${needBk ? `<div class="banner">最後のバックアップから1週間以上たっています。「設定」→「バックアップを保存」をおすすめします。</div>` : ''}
+${LP.museProposalSection ? LP.museProposalSection() : ''}
 
 <section class="focus" id="sFocus">
   <h2>今日の最重点目標<em>朝のプライムタイム15分</em></h2>
@@ -238,7 +239,7 @@ ${todayMoneySection()}
   <label>4. 感謝<span>今日感謝したことを1つ</span></label>
   <textarea class="t" data-in="thanks" placeholder="例：〇〇さんが手伝ってくれた">${esc(rv.thanks)}</textarea>
 
-  <label>音声日報のメモ<span>iPhoneのキーボードのマイクで話して入力。AIによる振り分けはフェーズ4で付けます</span></label>
+  <label>音声日報のメモ<span>iPhoneのキーボードのマイクで話して入力。Museに送ると、予定・食事・出費などに振り分けて提案できます</span></label>
   <textarea class="t" data-in="voice" placeholder="今日あったことを自由に">${esc(D.voiceNote)}</textarea>
 </section>`;
 
@@ -534,7 +535,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
   const expenses = (pred) => LP.all('expenses', pred).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
   const k3 = (id) => LP.KIND3.find((k) => k.id === id) || LP.KIND3[1];
   const sumAmt = (L) => L.reduce((s, e) => s + (+e.amount || 0), 0);
-  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', zaim: 'Zaim', receipt: 'レシート', seed: '' };
+  const SRC = { applepay: 'ウォレット', manual: '手入力', statement: '明細', zaim: 'Zaim', receipt: 'レシート', muse: 'Muse', seed: '' };
   const hasRef = (e, k) => !!((e.refs || {})[k] || (k === 'statement' && e.statementRef));
   const expRow = (e, showDate) => `
     <li>
@@ -934,15 +935,16 @@ ${cats.length ? `<section>
   <select class="fld" data-in="dayStart">${[4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${LP.setting('dayStartHour') === h ? 'selected' : ''}>${h}時から</option>`).join('')}</select>
 </section>
 <section>
-  <h2>連携ハブ（ウォレット決済・Zaim・カレンダー）<em>${LP.setting('inboxSyncedAt') ? '前回 ' + new Date(LP.setting('inboxSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未設定'}</em></h2>
+  <h2>連携ハブ（ウォレット決済・Zaim・カレンダー・Muse受け箱）<em>${LP.setting('inboxSyncedAt') ? '前回 ' + new Date(LP.setting('inboxSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未設定'}</em></h2>
   <label class="fl" for="inUrl">受け箱のURL（Apps ScriptのウェブアプリURL）</label>
   <input class="fld" id="inUrl" data-in="inboxUrl" value="${esc(LP.setting('inboxUrl') || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
   <label class="fl" for="inTok">合言葉</label>
   <input class="fld" id="inTok" data-in="inboxToken" value="${esc(LP.setting('inboxToken') || '')}" autocapitalize="off" autocorrect="off">
   <label class="sw"><input type="checkbox" data-in="calendarOn" ${LP.setting('calendarOn') ? 'checked' : ''}> Googleカレンダーと予定を同期する</label>
   <label class="sw"><input type="checkbox" data-in="zaimOn" ${LP.setting('zaimOn') ? 'checked' : ''}> Zaimの記録を取り込む${LP.setting('zaimSyncedAt') ? `<small>（前回 ${new Date(LP.setting('zaimSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）</small>` : ''}</label>
+  <label class="sw"><input type="checkbox" data-in="museInboxOn" ${LP.setting('museInboxOn') === false ? '' : 'checked'}> Muse受け箱を取り込む<small>（未処理の提案 ${LP.musePendingCount ? LP.musePendingCount() : 0}件${LP.setting('museSyncedAt') ? '・前回 ' + new Date(LP.setting('museSyncedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}）</small></label>
   <div class="row"><button class="btn" data-act="hubCheck">つながりを確認</button><button class="btn" data-act="syncAll">いま取り込む</button></div>
-  <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
+  <p class="hint">設定のしかた：docs/muse-setup.md・docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
   <h2>レシート・利用明細・食事の読み取り<em>${LP.setting('claudeKey') ? '設定済み' : '未設定'}</em></h2>
@@ -967,14 +969,14 @@ ${cats.length ? `<section>
 </section>
 <section>
   <h2>保存されているデータ<em>${LP.backend() === 'idb' ? '端末内（IndexedDB）' : LP.backend() === 'local' ? '端末内（簡易保存）' : '保存されません（プレビュー）'}</em></h2>
-  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧'], ['learnings', '学びメモ']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k]}件</span></div>`).join('')}
+  ${[['days', '日の記録'], ['todos', 'ToDo'], ['blocks', '予定・結果'], ['habitLogs', '習慣の記録'], ['expenses', '出費'], ['foods', '食べたもの'], ['assets', '資産の記録'], ['reviews', '週・月の振り返り'], ['principles', '理念・ビジョン'], ['goals', '目標'], ['lists', 'ビジョンの一覧'], ['learnings', '学びメモ'], ['proposals', 'Museからの提案（未処理）']].map(([k, n]) => `<div class="kv"><span>${n}</span><span class="n">${c[k] || 0}件</span></div>`).join('')}
 </section>
 <section>
   <h2>すべて消す</h2>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.13 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.6.1 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1248,11 +1250,11 @@ ${cats.length ? `<section>
     importStatement,
     copyMoney,
     sendMoney: () => sendMoney(true),
-    sync: () => syncInbox(true),
-    syncAll: async () => { await syncInbox(true); await syncZaim(true); if (calOn()) { await syncCalendar(LP.today(), true); toast('カレンダーを読み込みました'); } },
+    sync: async () => { await syncInbox(true); if (LP.syncMuseInbox) await LP.syncMuseInbox(true); },
+    syncAll: async () => { await syncInbox(true); await syncZaim(true); if (LP.syncMuseInbox) await LP.syncMuseInbox(true); if (calOn()) { await syncCalendar(LP.today(), true); toast('カレンダーを読み込みました'); } },
     hubCheck: async () => {
       if (!hubOn()) return toast('URLを入れてください');
-      try { const j = await hubGet({ action: 'ping' }); toast(`つながりました。カレンダー：${(j.calendar || []).join('、') || 'なし'}・Zaim：${j.zaim ? '連携済み' : '未連携'}`); }
+      try { const j = await hubGet({ action: 'ping' }); toast(`つながりました。カレンダー：${(j.calendar || []).join('、') || 'なし'}・Zaim：${j.zaim ? '連携済み' : '未連携'}・Muse受け箱：${j.muse ? '対応' : '未対応（ハブの更新が必要）'}`); }
       catch (e) { toast('つながりません：' + e.message); }
     },
     // 週・月の振り返り
@@ -1346,6 +1348,7 @@ ${cats.length ? `<section>
     if (el.dataset.in === 'focusArea') { saveDay({ focus: Object.assign({}, day().focus, { areaId: el.value || null }) }); }
     else if (el.dataset.in === 'calendarOn' || el.dataset.in === 'zaimOn') { LP.setSetting(el.dataset.in, el.checked); toast(el.checked ? 'オンにしました' : 'オフにしました'); if (el.checked) el.dataset.in === 'zaimOn' ? syncZaim(true) : syncCalendar(LP.today(), true); }
     else if (el.dataset.in === 'moneyShareOn') { LP.setSetting('moneyShareOn', el.checked); render(); if (el.checked) sendMoney(true); else toast('自動送信をオフにしました'); }
+    else if (el.dataset.in === 'museInboxOn') { LP.setSetting('museInboxOn', el.checked); toast(el.checked ? 'Muse受け箱をオンにしました' : 'Muse受け箱をオフにしました'); if (el.checked && LP.syncMuseInbox) LP.syncMuseInbox(true); }
     else if (el.dataset.harea) { LP.update('habits', el.dataset.harea, { areaId: el.value || null }); render(); }
     else if (el.dataset.in === 'birthDate') { LP.setSetting('birthDate', el.value || null); toast('生年月日を保存しました'); }
     else if (el.dataset.in === 'dayStart') { LP.setSetting('dayStartHour', +el.value); toast('変更しました'); }
@@ -1365,7 +1368,7 @@ ${cats.length ? `<section>
   });
 
   // 取り込みが終わってから、最新の集計を送る
-  const syncMoney = async () => { await Promise.all([syncInbox(false), syncZaim(false)]); await sendMoney(false); };
+  const syncMoney = async () => { await Promise.all([syncInbox(false), syncZaim(false), LP.syncMuseInbox ? LP.syncMuseInbox(false) : null]); await sendMoney(false); };
 
   // 日付が変わったまま開きっぱなしでも、戻ってきたら今日に合わせる
   let lastToday = LP.today();

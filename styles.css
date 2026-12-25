@@ -329,3 +329,14 @@ body.dragging{overflow:hidden;touch-action:none}
 .grd button.on.s1{background:var(--ok);border-color:var(--ok);color:#fff}
 .grd button.on.s2{background:var(--mid);border-color:var(--mid);color:#fff}
 .grd button.on.s3{background:var(--ng);border-color:var(--ng);color:#fff}
+/* Museからの提案 */
+.musebox{border-left:4px solid var(--acc)}
+.props{list-style:none;margin:0;padding:0}
+.prop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.prop:first-child{border-top:0;padding-top:2px}
+.prop-main{min-width:0}
+.prop-main b{font-size:15px;line-height:1.45}
+.prop-main small{display:block;font-size:12.5px;color:var(--sub);margin-top:2px;line-height:1.45}
+.prop-main small.warn{color:var(--acc);font-weight:600}
+.prop-btns{display:flex;gap:6px}
+.prop-btns .btn{min-height:40px}
