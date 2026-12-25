@@ -1,0 +1,397 @@
+/* 食べたもののカロリーと栄養の概算
+ * 文字・写真（料理、栄養成分表示、レシート）・登録済みレシートの品目から、Claudeが1品ずつ概算する。
+ * 読み取り方はレシートと同じ2通り：APIキーがあれば直接、なければClaudeアプリに頼んで返事を貼り付ける。
+ * 必ず確認画面で直してから保存する。写真は残さない。
+ * 栄養の値は「amount を全部食べたとき」の量で持ち、食べた割合 portion を掛けて集計する */
+(function () {
+  const LP = (window.LP = window.LP || {});
+  const U = () => LP.ui;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => U().esc(s);
+
+  const MODEL = 'claude-opus-5-6';
+  const API = 'https://api.anthropic.com/v1/messages';
+  const MAX_PHOTOS = 6;
+  const MEALS = [...LP.MEALS, { id: 'snack', name: '間食' }];
+  const NUT = [
+    { id: 'protein', name: 'たんぱく質', unit: 'g' },
+    { id: 'fat', name: '脂質', unit: 'g' },
+    { id: 'carb', name: '炭水化物', unit: 'g' },
+    { id: 'fiber', name: '食物繊維', unit: 'g' },
+    { id: 'salt', name: '塩分', unit: 'g' },
+  ];
+  const KEYS = ['kcal', ...NUT.map((n) => n.id)];
+  const PORTIONS = [[0.25, '1/4'], [0.33, '1/3'], [0.5, '半分'], [1, '全部'], [1.5, '1.5倍'], [2, '2倍']];
+  // 「日本人の食事摂取基準（2025年版）」の目標量（30〜49歳）。食物繊維と塩分の初期値は男性の値で、画面から変えられる
+  const RATIO = { protein: [13, 20], fat: [20, 30], carb: [50, 65] };
+  const PER_G = { protein: 4, fat: 9, carb: 4 };
+  const target = () => Object.assign({ kcal: null, fiber: 22, salt: 7.5 }, LP.setting('foodTarget'));
+
+  // ---------- 依頼文と返事の形 ----------
+  const RULES = () => `食べたもののカロリーと栄養を概算してください。材料は、下の文字と、付いていれば写真です。
+
+- 料理や食品ごとに1行にする。定食や弁当は、主な料理に分ける。
+- amount は見積もった量（例：「茶碗1杯 150g」）。kcal・protein（たんぱく質g）・fat（脂質g）・carb（炭水化物g、食物繊維を含む）・fiber（食物繊維g）・salt（食塩相当量g）は、その量を全部食べたときの値。
+- 量が書かれていないときは、日本での普通の1人前とする。チェーン店や市販品は、その商品の値に近づける。
+- 写真では、器や箸の大きさから量を見積もり、調理の油や調味料も入れる。
+- 栄養成分表示の写真は、書かれた値を使う。「100gあたり」なら食べた量に直す。
+- レシートの写真は、食べ物と飲み物だけを1行ずつ出し、日用品・割引・税は除く。
+- 文字と写真が同じものを指すときは二重に数えない。量や中身が食い違うときは文字を優先する。
+- groups は当てはまる群をすべて入れる：staple（主食）、veg（野菜・海藻・きのこ）、protein（肉・魚・卵・大豆・乳）、fruit（果物）。薬味やソースほどの量なら入れない。
+- note には、値が大きくずれそうな点だけを1文で書く。なければ空にする。
+- 食べ物が見つからなければ foods を空にする。`;
+
+  const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+  const SCHEMA = obj({
+    foods: {
+      type: 'array',
+      items: obj({
+        name: { type: 'string' }, amount: { type: 'string' },
+        ...Object.fromEntries(KEYS.map((k) => [k, { type: 'number' }])),
+        groups: { type: 'array', items: { type: 'string', enum: LP.FOOD_GROUPS.map((g) => g.id) } },
+      }),
+    },
+    note: { type: 'string' },
+  });
+  const withText = (text) => `${RULES()}\n\n食べたもの（文字）：${text ? `\n${text}` : 'なし（写真を見てください）'}`;
+  const PASTE_PROMPT = (text) => `${withText(text)}
+
+結果は次の形のJSONだけを返してください。
+{"foods":[{"name":"ご飯","amount":"茶碗1杯 150g","kcal":234,"protein":3.8,"fat":0.5,"carb":55.7,"fiber":2.3,"salt":0,"groups":["staple"]}],"note":""}`;
+
+  // ---------- 計算 ----------
+  const r1 = (v) => Math.round(v * 10) / 10;
+  /** 0以上の数。読めなければ null */
+  const num = (v) => {
+    if (typeof v === 'string') v = v.normalize('NFKC').replace(/[,\s]|kcal|g$/gi, '');
+    const n = v === '' || v == null ? NaN : +v;
+    return Number.isFinite(n) && n >= 0 ? r1(n) : null;
+  };
+  LP.foodNormalize = (json) => {
+    const L = Array.isArray(json) ? json : json && Array.isArray(json.foods) ? json.foods : [];
+    const items = L.filter((f) => f && typeof f === 'object').map((f) => ({
+      name: String(f.name || '').trim(), amount: String(f.amount || '').trim(), portion: 1,
+      ...Object.fromEntries(KEYS.map((k) => [k, num(f[k])])),
+      groups: LP.FOOD_GROUPS.map((g) => g.id).filter((g) => Array.isArray(f.groups) && f.groups.includes(g)),
+    })).filter((f) => f.name || f.kcal != null);
+    return { items, note: String((json && json.note) || '').trim() };
+  };
+  /** Claudeの返事の文字からJSONの部分を取り出す（前後の説明や ``` は捨てる） */
+  LP.foodParseText = (text) => {
+    const t = String(text || '');
+    const a = t.search(/[{[]/), b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+    if (a < 0 || b < a) return { items: [], note: '' };
+    try { return LP.foodNormalize(JSON.parse(t.slice(a, b + 1).replace(/[“”]/g, '"'))); } catch (e) { return { items: [], note: '' }; }
+  };
+  const sum = (items) => Object.fromEntries(KEYS.map((k) => [k, items.reduce((s, i) => s + (i[k] || 0) * (i.portion ?? 1), 0)]));
+  /** たんぱく質・脂質・炭水化物が、3つの合計カロリーに占める割合（％） */
+  const ratio = (T) => {
+    const all = Object.keys(PER_G).reduce((s, k) => s + T[k] * PER_G[k], 0);
+    return all ? Object.fromEntries(Object.keys(PER_G).map((k) => [k, Math.round((T[k] * PER_G[k] / all) * 100)])) : null;
+  };
+  const kc = (n) => Math.round(n).toLocaleString('ja-JP');
+  const order = (f) => MEALS.findIndex((m) => m.id === f.meal);
+  const foods = (date) => LP.all('foods', (f) => f.date === date).sort((a, b) => order(a) - order(b) || a.createdAt.localeCompare(b.createdAt));
+  /** その日のその食事で、食べたものから分かった4群 */
+  LP.foodGroups = (date, meal) => new Set(foods(date).filter((f) => f.meal === meal).flatMap((f) => f.items.flatMap((i) => i.groups || [])));
+
+  // ---------- 今日画面・振り返り ----------
+  const nutRows = (T, daily) => {
+    const R = ratio(T), G = target();
+    const tag = (s, bad) => `<em class="${bad ? 'bad' : ''}">${s}</em>`;
+    return `<div class="nut">${NUT.map((n) => {
+      let t = '';
+      if (RATIO[n.id]) {
+        if (R) { const [lo, hi] = RATIO[n.id], v = R[n.id]; t = tag(`${v}%・${v < lo ? '少なめ' : v > hi ? '多め' : '目安内'}（${lo}〜${hi}%）`, v < lo || v > hi); }
+      } else if (n.id === 'fiber') t = T.fiber >= G.fiber ? tag(`目安${G.fiber}g以上`) : tag(daily ? `目安まであと${r1(G.fiber - T.fiber)}g` : `少なめ（目安${G.fiber}g以上）`, !daily);
+      else t = tag(`${T.salt >= G.salt ? '多め・' : ''}目安${G.salt}g未満`, T.salt >= G.salt);
+      return `<div><span>${n.name}</span><b class="n">${r1(T[n.id]).toFixed(1)}${n.unit}</b>${t}</div>`;
+    }).join('')}</div>`;
+  };
+  const label = (f) => f.items.map((i) => i.name).filter(Boolean).join('、') || '（名前なし）';
+
+  LP.foodDay = (date) => {
+    const L = foods(date), G = target();
+    const T = sum(L.flatMap((f) => f.items));
+    T.kcal = Math.round(T.kcal);
+    return `
+  ${L.length ? `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal${G.kcal ? `<span class="n">目安 ${kc(G.kcal)}・${T.kcal > G.kcal ? `${kc(T.kcal - G.kcal)}超え` : `あと${kc(G.kcal - T.kcal)}`}</span>` : ''}</div>
+  ${G.kcal ? `<div class="bar"><i style="width:${Math.min(100, (T.kcal / G.kcal) * 100)}%"></i></div>` : ''}
+  <ul class="fdl">${L.map((f) => `<li><button class="tt" data-act="fdEdit" data-id="${f.id}"><span>${(MEALS[order(f)] || {}).name || ''}</span><span>${esc(label(f))}</span><span class="n">${kc(sum(f.items).kcal)}</span></button></li>`).join('')}</ul>
+  ${nutRows(T, true)}` : ''}
+  <div class="row"><button class="btn" data-act="fdNew">＋ 食べたものを入れる</button></div>
+  <p class="hint">文字・写真・レシートから、カロリーと栄養の目安を出します。<button class="link" data-act="fdTarget">1日の目安を変える</button></p>`;
+  };
+
+  /** 週・月の振り返り：記録のある日だけの1日平均 */
+  LP.foodPeriod = (dates) => {
+    const days = dates.map(foods).filter((L) => L.length);
+    if (!days.length) return '';
+    const T = sum(days.flat().flatMap((f) => f.items));
+    KEYS.forEach((k) => (T[k] /= days.length));
+    return `<section>
+  <h2>食事<em class="n">記録 ${days.length}日の1日平均</em></h2>
+  <div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal${target().kcal ? `<span class="n">目安 ${kc(target().kcal)}</span>` : ''}</div>
+  ${nutRows(T, false)}
+  <p class="hint">入れ忘れた食事があると、少なめに出ます。</p>
+</section>`;
+  };
+
+  // ---------- 入力 ----------
+  let job = 0;       // 閉じた後に届いた結果を捨てるための番号
+  let draft = null;  // { date, meal, text, images }：計算に失敗しても書いた内容を残す
+  let form = null;   // { id: 直す記録（なければ新規）, items, ai }
+
+  const open = (html) => { U().openSheet(html); $('sheetIn').scrollTop = 0; };
+  const reset = () => { job++; draft = form = null; };
+  const close = () => { reset(); U().closeSheet(); };
+  /** 今日なら時刻から、過去の日なら空いている食事から選ぶ */
+  const guessMeal = (date) => {
+    if (date !== LP.today()) return (LP.MEALS.find((m) => !foods(date).some((f) => f.meal === m.id)) || LP.MEALS[2]).id;
+    const h = new Date().getHours();
+    return h < 4 ? 'pm' : h < 10 ? 'am' : h < 15 ? 'noon' : h < 17 ? 'snack' : 'pm';
+  };
+  const mealSeg = (v) => `<div class="seg l" id="fdM">${MEALS.map((m) => `<button class="${m.id === v ? 'on' : ''}" data-act="fdMeal" data-v="${m.id}" aria-pressed="${m.id === v}">${m.name}</button>`).join('')}</div>`;
+
+  /** 前に入れた食事（同じ中身は1つにまとめ、回数の多い順に5つ） */
+  const usual = () => {
+    const by = new Map();
+    LP.all('foods').sort((a, b) => b.date.localeCompare(a.date)).forEach((f) => {
+      const k = label(f), x = by.get(k);
+      if (x) x.n++; else by.set(k, { f, n: 1 });
+    });
+    return [...by.values()].sort((a, b) => b.n - a.n).slice(0, 5).map((x) => x.f);
+  };
+  const receipts = () => {
+    const from = LP.addDays(draft.date, -7);
+    return LP.all('expenses', (e) => e.date >= from && e.date <= draft.date && (e.items || []).some((i) => i.name && !(i.amount < 0)))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  };
+
+  function openInput() {
+    const key = LP.setting('claudeKey'), n = draft.images.length, US = usual();
+    open(`
+      <h3>食べたものを入れる</h3>
+      ${mealSeg(draft.meal)}
+      <label class="fl" for="fdT">食べたもの（量も書くと近くなります）</label>
+      <textarea class="t" id="fdT" rows="3" placeholder="例：牛丼並、味噌汁、サラダ半分">${esc(draft.text)}</textarea>
+      <div class="row">
+        ${key ? `<button class="btn" data-act="fdPhoto">${n ? `写真${n}枚・選び直す` : '写真を付ける'}</button>` : ''}
+        ${receipts().length ? '<button class="btn" data-act="fdReceipts">レシートから選ぶ</button>' : ''}
+      </div>
+      ${key ? `<div class="row"><button class="btn pri" data-act="fdCalc">カロリーと栄養を計算</button></div>
+      <p class="hint">写真は料理のほか、栄養成分表示やレシートでもかまいません。</p>` : `
+      <ol class="rcst">
+        <li><button class="btn sm" data-act="fdCopy">依頼文をコピー</button>（上に書いた文字も入ります）</li>
+        <li>Claudeアプリに貼って送る。料理・栄養成分表示・レシートの写真も付けられます</li>
+        <li>返ってきた文字をコピーして、下に貼る</li>
+      </ol>
+      <textarea class="t" id="fdP" rows="3" placeholder='{"foods":[…]}' aria-label="Claudeの返事"></textarea>
+      <div class="row"><button class="btn pri" data-act="fdPaste">内容を確認する</button></div>`}
+      ${US.length ? `<label class="fl">前に入れた食事から</label><ul class="fdl">${US.map((f) => `<li><button class="tt" data-act="fdAgain" data-id="${f.id}"><span>＋</span><span>${esc(label(f))}</span><span class="n">${kc(sum(f.items).kcal)}</span></button></li>`).join('')}</ul>` : ''}
+      <div class="row"><button class="btn" data-act="fdManual">手で入力する</button><button class="btn" data-act="fdClose">閉じる</button></div>
+      ${key ? '' : '<p class="hint">設定でAPIキーを入れると、アプリの中だけで計算できます。</p>'}`);
+  }
+  const keepText = () => { if (draft && $('fdT')) draft.text = $('fdT').value.trim(); };
+
+  function openReceipts() {
+    open(`
+      <h3>レシートから選ぶ</h3>
+      <p class="hint" style="margin:0">この食事で食べたものにチェックしてください。家族の分や一部だけ食べた分は、次の確認画面で割合を選べます。</p>
+      ${receipts().map((e) => `<label class="fl">${+e.date.slice(5, 7)}/${+e.date.slice(8)} ${esc(e.payee || '（店名なし）')}</label>
+        ${e.items.filter((i) => i.name && !(i.amount < 0) && !/^消費税/.test(i.name)).map((i) => `<label class="sw"><input type="checkbox" data-fdpick value="${esc(i.name)}"> <span>${esc(i.name)}</span></label>`).join('')}`).join('')}
+      <div class="row"><button class="btn pri" data-act="fdPick">選んだものを入れる</button><button class="btn" data-act="fdBack">戻る</button></div>`);
+  }
+
+  // ---------- Claudeに頼む ----------
+  async function ask(text, images) {
+    let r;
+    try {
+      r = await fetch(API, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': LP.setting('claudeKey'),
+          'anthropic-version': '2026-10-21',
+          'anthropic-beta': 'server-side-fallback-2026-07-01',
+          'anthropic-dangerous-direct-browser-access': 'true', // 本人の端末にある本人のキーなので、ブラウザから直接呼ぶ
+        },
+        body: JSON.stringify({
+          model: MODEL,
+          max_tokens: 16000,
+          fallbacks: 'default',
+          output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+          messages: [{
+            role: 'user',
+            content: [
+              ...images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })),
+              { type: 'text', text: withText(text) },
+            ],
+          }],
+        }),
+      });
+    } catch (e) { throw new Error('つながりません。電波のよい所でもう一度押してください'); }
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(LP.claudeKit.apiError(r.status, j));
+    if (!j || j.stop_reason !== 'end_turn') throw new Error('最後まで計算できませんでした。もう一度押してください');
+    const t = (j.content || []).filter((b) => b.type === 'text').pop();
+    try { return LP.foodNormalize(JSON.parse(t.text)); } catch (e) { throw new Error('計算結果が崩れていました。もう一度押してください'); }
+  }
+
+  async function calc() {
+    if (!draft.text && !draft.images.length) return U().toast('食べたものを書くか、写真を付けてください');
+    const my = ++job;
+    open(`
+      <h3>カロリーと栄養を計算しています…</h3>
+      <p class="hint" role="status">10〜30秒ほどかかります。</p>
+      <div class="row"><button class="btn" data-act="fdBack">やめる</button></div>`);
+    try {
+      const R = await ask(draft.text, draft.images);
+      if (my !== job) return;
+      if (!R.items.length) throw new Error('食べ物が見つかりませんでした。料理の名前を書き足してください');
+      openForm(R.items, { note: R.note, ai: true });
+    } catch (e) {
+      if (my !== job) return;
+      open(`
+        <h3>計算できませんでした</h3>
+        <p>${esc(e.message)}</p>
+        <div class="row"><button class="btn pri" data-act="fdRetry">もう一度</button><button class="btn" data-act="fdBack">内容を直す</button></div>
+        <div class="row"><button class="btn" data-act="fdManual">手で入力する</button><button class="btn" data-act="fdClose">閉じる</button></div>`);
+    }
+  }
+
+  const input = document.createElement('input');
+  Object.assign(input, { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'fdFile' });
+  document.body.appendChild(input);
+  input.addEventListener('change', async () => {
+    const files = [...input.files];
+    input.value = ''; // 同じ写真をもう一度選べるように
+    if (!files.length || !draft) return;
+    if (files.length > MAX_PHOTOS) return U().toast(`写真は一度に${MAX_PHOTOS}枚までです`);
+    const d = draft;
+    try {
+      const L = [];
+      for (const f of files) L.push(...await LP.claudeKit.shrink(f));
+      if (d !== draft) return;
+      keepText(); d.images = L; openInput();
+    } catch (e) { U().toast(e.message); }
+  });
+
+  // ---------- 確認・修正 ----------
+  const blank = () => ({ name: '', amount: '', portion: 1, groups: [] });
+  const itemRow = (it, i) => `<li data-i="${i}">
+    <div class="fd1"><input class="fld" data-fd="name" value="${esc(it.name)}" placeholder="料理・食品" aria-label="料理・食品"><button class="rcx" data-act="fdDelItem" aria-label="この行を消す">×</button></div>
+    <div class="fd2">
+      <input class="fld" data-fd="amount" value="${esc(it.amount)}" placeholder="量" aria-label="量">
+      <select class="fld" data-fd="portion" aria-label="食べた割合">${(PORTIONS.some(([v]) => v === it.portion) ? PORTIONS : [...PORTIONS, [it.portion, `${it.portion}倍`]]).map(([v, n]) => `<option value="${v}" ${v === it.portion ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label><input class="fld n" data-fd="kcal" type="number" inputmode="decimal" min="0" value="${it.kcal ?? ''}" aria-label="カロリー（kcal）">kcal</label>
+    </div>
+    <details><summary>栄養と食品の群</summary>
+      <div class="fd3">${NUT.map((n) => `<label>${n.name}<input class="fld n" data-fd="${n.id}" type="number" inputmode="decimal" min="0" step="0.1" value="${it[n.id] ?? ''}"></label>`).join('')}</div>
+      <div class="fd4">${LP.FOOD_GROUPS.map((g) => `<label><input type="checkbox" data-fd="g:${g.id}" ${(it.groups || []).includes(g.id) ? 'checked' : ''}> ${g.name}</label>`).join('')}</div>
+    </details></li>`;
+
+  function openForm(items, { id = null, note = '', ai = false } = {}) {
+    form = { id, ai, note, items: items.map((i) => Object.assign({}, i, { was: i.kcal, groups: [...(i.groups || [])] })) };
+    open(`
+      <h3>${id ? '食べたものを直す' : '内容を確認'}</h3>
+      ${mealSeg(draft.meal)}
+      <label class="fl">カロリーは全部食べたときの値です。食べた割合を選ぶと合計に反映されます</label>
+      <ul class="fdi" id="fdL">${form.items.map(itemRow).join('')}</ul>
+      <button class="link" data-act="fdAddItem">＋ 1品足す</button>
+      <div id="fdSum" aria-live="polite"></div>
+      ${note ? `<p class="hint">${esc(note)}</p>` : ''}
+      <p class="hint">数字は目安です。カロリーを直すと、その品の栄養も同じ割合で変わります。</p>
+      <div class="row"><button class="btn pri" data-act="fdSave">保存</button>${id ? '<button class="btn dan" data-act="fdDel">この食事を消す</button>' : ''}<button class="btn" data-act="fdClose">閉じる</button></div>`);
+    total();
+  }
+  function total() {
+    const T = sum(form.items);
+    $('fdSum').innerHTML = `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal</div><p class="hint n">${NUT.map((n) => `${n.name} ${r1(T[n.id])}g`).join('・')}</p>`;
+  }
+  function edit(el) {
+    const li = el.closest('li'), it = form.items[+li.dataset.i], k = el.dataset.fd;
+    if (k.startsWith('g:')) it.groups = LP.FOOD_GROUPS.map((g) => g.id).filter((g) => (g === k.slice(2) ? el.checked : it.groups.includes(g)));
+    else if (k === 'portion') it.portion = +el.value;
+    else if (k === 'name' || k === 'amount') it[k] = el.value.trim();
+    else {
+      it[k] = num(el.value);
+      if (k !== 'kcal') it.touched = true;
+      // 打っている途中の値（250の「2」など）で崩れないよう、いつも開いたときの値から計算する
+      else if (it.kcal != null && !it.touched) {
+        it.base = it.base || Object.assign({}, it, { kcal: it.was });
+        if (it.base.kcal) NUT.forEach(({ id }) => {
+          if (it.base[id] == null) return;
+          it[id] = r1(it.base[id] * it.kcal / it.base.kcal);
+          li.querySelector(`[data-fd=${id}]`).value = it[id];
+        });
+      }
+    }
+    total();
+  }
+
+  function save() {
+    const items = form.items.filter((i) => i.name || i.kcal != null).map(({ base, was, touched, ...i }) => i);
+    if (!items.length) return U().toast('食べたものを入れてください');
+    const f = { date: draft.date, meal: draft.meal, items, note: form.note };
+    if (form.id) LP.update('foods', form.id, f); else LP.add('foods', f, { kind: form.ai ? 'ai' : 'manual' });
+    const msg = form.id ? '直しました' : '食事を入れました';
+    close(); U().render(); U().toast(msg);
+  }
+
+  function openTarget() {
+    const G = target();
+    open(`
+      <h3>1日の目安</h3>
+      <label class="fl" for="fgK">カロリー（kcal・空なら表示しません）</label><input class="fld n" id="fgK" type="number" inputmode="numeric" min="0" value="${G.kcal ?? ''}">
+      <div class="two">
+        <div><label class="fl" for="fgF">食物繊維（g以上）</label><input class="fld n" id="fgF" type="number" inputmode="decimal" min="0" step="0.1" value="${G.fiber}"></div>
+        <div><label class="fl" for="fgS">塩分（g未満）</label><input class="fld n" id="fgS" type="number" inputmode="decimal" min="0" step="0.1" value="${G.salt}"></div>
+      </div>
+      <p class="hint">最初の値は、厚生労働省「日本人の食事摂取基準（2025年版）」の30〜49歳男性の目標量です（女性は食物繊維18g以上・塩分6.5g未満）。たんぱく質13〜20%、脂質20〜30%、炭水化物50〜65%は男女共通です。必要なカロリーは体格と活動量で変わります。</p>
+      <div class="row"><button class="btn pri" data-act="fgSave">保存</button><button class="btn" data-act="fdClose">閉じる</button></div>`);
+  }
+
+  Object.assign(LP.acts, {
+    fdNew: () => { reset(); const date = U().cur(); draft = { date, meal: guessMeal(date), text: '', images: [] }; openInput(); },
+    fdMeal: (el) => { draft.meal = el.dataset.v; [...$('fdM').children].forEach((b) => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }); },
+    fdPhoto: () => { keepText(); input.click(); },
+    fdCalc: () => { keepText(); calc(); },
+    fdRetry: () => calc(),
+    fdBack: () => { job++; openInput(); },
+    fdClose: close,
+    fdReceipts: () => { keepText(); openReceipts(); },
+    fdPick: () => {
+      const L = [...document.querySelectorAll('[data-fdpick]:checked')].map((c) => c.value);
+      draft.text = [draft.text, ...L].filter(Boolean).join('\n'); openInput();
+    },
+    fdCopy: async () => {
+      keepText();
+      try { await navigator.clipboard.writeText(PASTE_PROMPT(draft.text)); U().toast('コピーしました。Claudeアプリに貼り付けてください'); }
+      catch (e) { $('fdP').value = PASTE_PROMPT(draft.text); $('fdP').select(); U().toast('自動でコピーできません。枠の文字をコピーしてください'); }
+    },
+    fdPaste: () => {
+      keepText();
+      const R = LP.foodParseText($('fdP').value);
+      if (!R.items.length) return U().toast('読み取れません。返事の文字を全部貼り付けてください');
+      openForm(R.items, { note: R.note, ai: true });
+    },
+    fdAgain: (el) => openForm(LP.get('foods', el.dataset.id).items),
+    fdManual: () => openForm([blank()]),
+    fdEdit: (el) => { reset(); const f = LP.get('foods', el.dataset.id); draft = { date: f.date, meal: f.meal, text: '', images: [] }; openForm(f.items, { id: f.id, note: f.note }); },
+    fdAddItem: () => { form.items.push(blank()); $('fdL').insertAdjacentHTML('beforeend', itemRow(blank(), form.items.length - 1)); $('fdL').lastElementChild.querySelector('input').focus(); },
+    fdDelItem: (el) => { const li = el.closest('li'); form.items[+li.dataset.i] = blank(); li.remove(); total(); },
+    fdSave: save,
+    fdDel: () => { LP.remove('foods', form.id); close(); U().render(); U().toast('消しました'); },
+    fdTarget: () => { reset(); openTarget(); },
+    fgSave: () => {
+      const v = (id) => num($(id).value) || null, kcal = v('fgK'), fiber = v('fgF'), salt = v('fgS');
+      LP.setSetting('foodTarget', Object.assign({ kcal }, fiber && { fiber }, salt && { salt }));
+      close(); U().render(); U().toast('目安を保存しました');
+    },
+  });
+  document.addEventListener('input', (ev) => { if (ev.target.dataset && ev.target.dataset.fd && form && $('fdL')) edit(ev.target); });
+  // シートの外側をタップするかEscで閉じたときも、計算中の結果や写真を捨てる
+  document.addEventListener('click', (ev) => { if (ev.target.id === 'sheet') reset(); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') reset(); });
+})();
