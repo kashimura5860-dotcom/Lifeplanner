@@ -27,6 +27,20 @@
   const PER_G = { protein: 4, fat: 9, carb: 4 };
   const target = () => Object.assign({ kcal: null, fiber: 22, salt: 7.5 }, LP.setting('foodTarget'));
 
+  // ---------- 代謝とカロリーの上限 ----------
+  // 身体活動レベル（日本人の食事摂取基準2025年版、18〜64歳）
+  const ACTIVITY = [[1.5, '低い：ほとんど座って過ごす'], [1.75, 'ふつう：座り仕事＋通勤・家事・軽い運動'], [2, '高い：立ち仕事や、活発な運動の習慣']];
+  const DEFICIT = [[0, '今の体重を保つ'], [250, 'ゆっくり減らす（1日−250）'], [400, '減らす（1日−400）'], [500, 'しっかり減らす（1日−500）']];
+  const KCAL_PER_KG = 7700; // 体脂肪1kgあたり
+  /** 基礎代謝（Mifflin-St Jeor式）・1日の消費・上限。体の数値がそろっていなければ null。上限は基礎代謝より下げない */
+  LP.energyPlan = ({ sex, age, height, weight, activity, deficit }) => {
+    if (!(age >= 18 && age <= 110 && height >= 100 && height <= 250 && weight >= 25 && weight <= 300)) return null;
+    const bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'female' ? -161 : 5);
+    const burn = bmr * activity, want = burn - deficit;
+    const floored = want < bmr;
+    return { bmr: Math.round(bmr), burn: Math.round(burn), limit: floored ? Math.ceil(bmr / 50) * 50 : Math.round(want / 50) * 50, floored };
+  };
+
   // ---------- 依頼文と返事の形 ----------
   const RULES = () => `食べたもののカロリーと栄養を概算してください。材料は、下の文字と、付いていれば写真です。
 
@@ -110,30 +124,46 @@
   };
   const label = (f) => f.items.map((i) => i.name).filter(Boolean).join('、') || '（名前なし）';
 
+  /** 期間の合計と目標。goal は期間の全日数分、used は記録のある日数分の上限 */
+  const period = (dates) => {
+    const L = dates.map(foods).filter((x) => x.length), lim = target().kcal;
+    const T = sum(L.flat().flatMap((f) => f.items));
+    T.kcal = Math.round(T.kcal);
+    return { T, n: L.length, goal: lim ? lim * dates.length : null, used: lim ? lim * L.length : null };
+  };
+
   LP.foodDay = (date) => {
     const L = foods(date), G = target();
     const T = sum(L.flatMap((f) => f.items));
     T.kcal = Math.round(T.kcal);
     return `
-  ${L.length ? `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal${G.kcal ? `<span class="n">目安 ${kc(G.kcal)}・${T.kcal > G.kcal ? `${kc(T.kcal - G.kcal)}超え` : `あと${kc(G.kcal - T.kcal)}`}</span>` : ''}</div>
+  ${L.length ? `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal${G.kcal ? `<span class="n">上限 ${kc(G.kcal)}・${T.kcal > G.kcal ? `${kc(T.kcal - G.kcal)}超え` : `あと${kc(G.kcal - T.kcal)}`}</span>` : ''}</div>
   ${G.kcal ? `<div class="bar"><i style="width:${Math.min(100, (T.kcal / G.kcal) * 100)}%"></i></div>` : ''}
   <ul class="fdl">${L.map((f) => `<li><button class="tt" data-act="fdEdit" data-id="${f.id}"><span>${(MEALS[order(f)] || {}).name || ''}</span><span>${esc(label(f))}</span><span class="n">${kc(sum(f.items).kcal)}</span></button></li>`).join('')}</ul>
-  ${nutRows(T, true)}` : ''}
+  ${nutRows(T, true)}` : G.kcal ? `<div class="kcal">今日の上限 <b class="n">${kc(G.kcal)}</b> kcal</div>` : ''}
+  ${['week', 'month'].map((lv) => {
+    const P = period(U().periodDates(lv, U().periodKey(lv, date)));
+    return P.n || P.goal ? `<div class="kv"><span>${lv === 'week' ? 'この週' : 'この月'}の合計</span><span class="n">${kc(P.T.kcal)}${P.goal ? ` / 目標 ${kc(P.goal)}` : ''} kcal</span></div>` : '';
+  }).join('')}
   <div class="row"><button class="btn" data-act="fdNew">＋ 食べたものを入れる</button></div>
-  <p class="hint">文字・写真・レシートから、カロリーと栄養の目安を出します。<button class="link" data-act="fdTarget">1日の目安を変える</button></p>`;
+  <p class="hint">文字・写真・レシートから、カロリーと栄養の目安を出します。<button class="link" data-act="fdTarget">1日の上限と目安を変える</button></p>`;
   };
 
-  /** 週・月の振り返り：記録のある日だけの1日平均 */
+  /** 週・月の振り返り：合計と目標、記録のある日だけの1日平均 */
   LP.foodPeriod = (dates) => {
-    const days = dates.map(foods).filter((L) => L.length);
-    if (!days.length) return '';
-    const T = sum(days.flat().flatMap((f) => f.items));
-    KEYS.forEach((k) => (T[k] /= days.length));
+    const { T, n, goal, used } = period(dates);
+    if (!n && !goal) return '';
+    const A = Object.fromEntries(KEYS.map((k) => [k, n ? T[k] / n : 0]));
+    const diff = T.kcal - used;
     return `<section>
-  <h2>食事<em class="n">記録 ${days.length}日の1日平均</em></h2>
-  <div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal${target().kcal ? `<span class="n">目安 ${kc(target().kcal)}</span>` : ''}</div>
-  ${nutRows(T, false)}
-  <p class="hint">入れ忘れた食事があると、少なめに出ます。</p>
+  <h2>食事<em class="n">記録 ${n}/${dates.length}日</em></h2>
+  <div class="kcal">合計 <b class="n">${kc(T.kcal)}</b> kcal${goal ? `<span class="n">目標 ${kc(goal)}（${dates.length}日分）</span>` : ''}</div>
+  ${goal ? `<div class="bar"><i style="width:${Math.min(100, (T.kcal / goal) * 100)}%"></i></div>` : ''}
+  ${n ? `${goal ? `<div class="kv"><span>記録した${n}日分の上限と比べて</span><span class="n">${diff > 0 ? `${kc(diff)} kcal 超え` : diff < 0 ? `${kc(-diff)} kcal 少ない` : '同じ'}</span></div>` : ''}
+  <div class="kv"><span>1日平均</span><span class="n">約${kc(A.kcal)}${goal ? ` / 上限 ${kc(target().kcal)}` : ''} kcal</span></div>
+  <p class="subh">栄養の1日平均</p>
+  ${nutRows(A, false)}
+  <p class="hint">平均は記録のある日だけで計算します。入れ忘れた食事があると、少なめに出ます。</p>` : '<p class="empty">食事の記録がまだありません。</p>'}
 </section>`;
   };
 
@@ -340,16 +370,43 @@
   }
 
   function openTarget() {
-    const G = target();
+    const G = target(), B = Object.assign({ sex: 'male', activity: 1.5, deficit: 400 }, LP.setting('body'));
+    const sel = (id, L, v) => `<select class="fld" id="${id}" data-fg>${L.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    const dec = (id, v, ph) => `<input class="fld n" id="${id}" data-fg type="number" inputmode="decimal" min="0" step="0.1" value="${v ?? ''}" placeholder="${ph}">`;
+    const age = LP.setting('birthDate') ? LP.ageOn(LP.today()) : B.age;
     open(`
-      <h3>1日の目安</h3>
-      <label class="fl" for="fgK">カロリー（kcal・空なら表示しません）</label><input class="fld n" id="fgK" type="number" inputmode="numeric" min="0" value="${G.kcal ?? ''}">
+      <h3>1日の上限と目安</h3>
+      <p class="hint" style="margin:0">体格と活動量から、カロリーの上限を計算します。</p>
+      <div class="two">
+        <div><label class="fl" for="fgX">性別</label>${sel('fgX', [['male', '男性'], ['female', '女性']], B.sex)}</div>
+        <div><label class="fl" for="fgA">年齢</label>${dec('fgA', age, '歳')}</div>
+        <div><label class="fl" for="fgH">身長（cm）</label>${dec('fgH', B.height, 'cm')}</div>
+        <div><label class="fl" for="fgW">体重（kg）</label>${dec('fgW', B.weight, 'kg')}</div>
+      </div>
+      <label class="fl" for="fgL">活動量</label>${sel('fgL', ACTIVITY, B.activity)}
+      <label class="fl" for="fgD">減らし方</label>${sel('fgD', DEFICIT, B.deficit)}
+      <div id="fgOut" aria-live="polite"></div>
+      <label class="fl" for="fgK">1日の上限（kcal・手で直せます。空なら表示しません）</label><input class="fld n" id="fgK" type="number" inputmode="numeric" min="0" value="${G.kcal ?? ''}">
       <div class="two">
         <div><label class="fl" for="fgF">食物繊維（g以上）</label><input class="fld n" id="fgF" type="number" inputmode="decimal" min="0" step="0.1" value="${G.fiber}"></div>
         <div><label class="fl" for="fgS">塩分（g未満）</label><input class="fld n" id="fgS" type="number" inputmode="decimal" min="0" step="0.1" value="${G.salt}"></div>
       </div>
-      <p class="hint">最初の値は、厚生労働省「日本人の食事摂取基準（2025年版）」の30〜49歳男性の目標量です（女性は食物繊維18g以上・塩分6.5g未満）。たんぱく質13〜20%、脂質20〜30%、炭水化物50〜65%は男女共通です。必要なカロリーは体格と活動量で変わります。</p>
+      <p class="hint">計算は目安で、個人差があります。2〜3週間の体重の動きを見て直してください。体重が変わったら、ここで体重を直すと計算し直します。</p>
+      <p class="hint">食物繊維と塩分の最初の値は、厚生労働省「日本人の食事摂取基準（2025年版）」の30〜49歳男性の目標量です（女性は18g以上・6.5g未満）。体の数値は、この端末とバックアップの中だけに保存します。</p>
       <div class="row"><button class="btn pri" data-act="fgSave">保存</button><button class="btn" data-act="fdClose">閉じる</button></div>`);
+    showPlan(false);
+  }
+  const readBody = () => ({ sex: $('fgX').value, age: num($('fgA').value), height: num($('fgH').value), weight: num($('fgW').value), activity: +$('fgL').value, deficit: +$('fgD').value });
+  /** 計算結果を出す。体の数値を変えたとき（fill）だけ上限の欄も書き換え、手で直した上限は開いただけでは変えない */
+  function showPlan(fill) {
+    const B = readBody(), P = LP.energyPlan(B);
+    $('fgOut').innerHTML = !P ? '<p class="hint">年齢・身長・体重を入れると計算します（18歳以上）。</p>' : `
+      <div class="nut" style="margin-top:12px">
+        <div><span>基礎代謝</span><b class="n">${kc(P.bmr)}</b><em>安静にしていても使うkcal</em></div>
+        <div><span>1日の消費</span><b class="n">${kc(P.burn)}</b><em>基礎代謝×${B.activity}</em></div>
+        <div><span>上限の計算</span><b class="n">${kc(P.limit)}</b><em>${P.floored ? '基礎代謝を下回らない値' : B.deficit ? `消費−${B.deficit}・月に約${r1((B.deficit * 30) / KCAL_PER_KG)}kg減` : '消費と同じ'}</em></div>
+      </div>`;
+    if (fill && P) $('fgK').value = P.limit;
   }
 
   Object.assign(LP.acts, {
@@ -386,11 +443,13 @@
     fdTarget: () => { reset(); openTarget(); },
     fgSave: () => {
       const v = (id) => num($(id).value) || null, kcal = v('fgK'), fiber = v('fgF'), salt = v('fgS');
+      LP.setSetting('body', readBody());
       LP.setSetting('foodTarget', Object.assign({ kcal }, fiber && { fiber }, salt && { salt }));
-      close(); U().render(); U().toast('目安を保存しました');
+      close(); U().render(); U().toast('上限と目安を保存しました');
     },
   });
   document.addEventListener('input', (ev) => { if (ev.target.dataset && ev.target.dataset.fd && form && $('fdL')) edit(ev.target); });
+  document.addEventListener('input', (ev) => { if (ev.target.dataset && 'fg' in ev.target.dataset && $('fgOut')) showPlan(true); });
   // シートの外側をタップするかEscで閉じたときも、計算中の結果や写真を捨てる
   document.addEventListener('click', (ev) => { if (ev.target.id === 'sheet') reset(); });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') reset(); });
