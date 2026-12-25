@@ -314,8 +314,18 @@ body.dragging{overflow:hidden;touch-action:none}
 .fdi{list-style:none;margin:0;padding:0}
 .fdi li{border-top:1px solid var(--line);padding:10px 0}
 .fd1{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:6px}
-.fd2{display:grid;grid-template-columns:minmax(0,1fr) 84px 112px;gap:6px;margin-top:6px}
-.fd2 label{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--sub)}
+.fd2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+.sz{display:inline-flex;gap:4px}
+.sz button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:14px;font-weight:600;padding:0}
+.sz button.on{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.lv{list-style:none;margin:6px 0 0;padding:0}
+.lv li{display:grid;grid-template-columns:minmax(0,1fr) auto 52px;gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
+.lv li:first-child{border-top:0}
+.lv .nm{grid-column:1;overflow-wrap:anywhere;line-height:1.35}
+.lv small{display:block;font-size:12px;color:var(--sub)}
+.lv b{grid-column:3;text-align:right}
+.lv select{grid-column:1/-1}
+.fdmore{margin-top:12px}.fdmore summary{font-size:13px;color:var(--sub);cursor:pointer;padding:6px 0}
 .fdi summary{font-size:13px;color:var(--sub);padding:8px 0 2px;cursor:pointer}
 .fd3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
 .fd3 label{font-size:12px;color:var(--sub)}
