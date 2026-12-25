@@ -531,7 +531,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     const L = expenses((e) => e.date === cur);
     return `
 <section id="sMoney">
-  <h2>出費<em class="n">${LP.yen(sumAmt(L))}</em></h2>
+  <h2>出費<em class="n total">${LP.yen(sumAmt(L))}</em></h2>
   ${L.length ? `<ul class="exp">${L.map((e) => expRow(e)).join('')}</ul>${k3Bar(L)}` : '<p class="empty">まだありません。</p>'}
   <div class="add2">
     <input id="xAmt" type="number" inputmode="numeric" placeholder="金額" aria-label="金額">
@@ -567,7 +567,8 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     <h1 class="n" style="font-size:28px">${mk.slice(0, 4)}年${+mk.slice(5)}月のお金</h1>
     <button class="ar" data-act="moMove" data-n="1" aria-label="次の月">›</button>
   </div>
-  <div class="dsub n"><span>支出 ${LP.yen(total)}${prevTotal ? `・先月 ${LP.yen(prevTotal)}` : ''}</span></div>
+  <p class="htotal n"><small>支出</small>${LP.yen(total)}</p>
+  ${prevTotal ? `<div class="dsub n"><span>先月 ${LP.yen(prevTotal)}</span></div>` : ''}
 </header>
 
 <section>
@@ -951,7 +952,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.10 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.5.11 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------

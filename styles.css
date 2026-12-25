@@ -23,6 +23,8 @@ header{background:var(--hd);color:var(--hdink);margin:0 -14px;padding:calc(14px 
 section{background:var(--card);border-radius:20px;padding:16px;margin-top:12px}
 h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 h2 em{font-style:normal;font-weight:500;font-size:13px;color:var(--sub);text-align:right}
+h2 em.total{font-size:30px;font-weight:700;line-height:1.15;color:var(--ink)}
+.htotal{text-align:center;font-size:36px;font-weight:700;line-height:1.2;margin:8px 0 0}.htotal small{font-size:14px;font-weight:600;opacity:.85;margin-right:8px}
 p{margin:0}
 .focus{background:var(--acc);color:#fff}
 .focus h2 em{color:#fff;opacity:.85}
