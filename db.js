@@ -146,9 +146,11 @@
   LP.setSetting = (k, v) => LP.upsert('settings', k, { value: v });
 
   // ---------- バックアップ ----------
+  const SECRET_SETTINGS = ['claudeKey']; // お金のかかるキーなので、ファイルに書き出さない
   LP.exportAll = () => {
     const data = {};
     LP.STORES.forEach((s) => (data[s] = [...mem[s].values()]));
+    data.settings = data.settings.filter((r) => !SECRET_SETTINGS.includes(r.id));
     return { app: 'lifeplanner', schemaVersion: LP.SCHEMA_VERSION, exportedAt: now(), data };
   };
 
