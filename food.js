@@ -113,6 +113,7 @@
   LP.foodDay = (date) => {
     const L = foods(date), G = target();
     const T = sum(L.flatMap((f) => f.items));
+    T.kcal = Math.round(T.kcal);
     return `
   ${L.length ? `<div class="kcal"><b class="n">約${kc(T.kcal)}</b> kcal${G.kcal ? `<span class="n">目安 ${kc(G.kcal)}・${T.kcal > G.kcal ? `${kc(T.kcal - G.kcal)}超え` : `あと${kc(G.kcal - T.kcal)}`}</span>` : ''}</div>
   ${G.kcal ? `<div class="bar"><i style="width:${Math.min(100, (T.kcal / G.kcal) * 100)}%"></i></div>` : ''}
@@ -295,7 +296,7 @@
     open(`
       <h3>${id ? '食べたものを直す' : '内容を確認'}</h3>
       ${mealSeg(draft.meal)}
-      <label class="fl">食べた割合を選ぶと、合計に反映されます</label>
+      <label class="fl">カロリーは全部食べたときの値です。食べた割合を選ぶと合計に反映されます</label>
       <ul class="fdi" id="fdL">${form.items.map(itemRow).join('')}</ul>
       <button class="link" data-act="fdAddItem">＋ 1品足す</button>
       <div id="fdSum" aria-live="polite"></div>

@@ -538,7 +538,7 @@ ${S.thanks.length ? `<section><h2>感謝したこと</h2><ul class="gaps">${S.th
     <input id="xTx" placeholder="内容（例：PayPay ランチ）" enterkeyhint="done" aria-label="内容">
     <button data-act="addExp" aria-label="出費を追加">＋</button>
   </div>
-  <div class="row"><button class="btn" data-act="rcStart">レシートを撮って入れる</button></div>
+  <div class="row"><button class="btn" data-act="rcStart">レシート・利用明細を読み取る</button></div>
   <p class="hint">投・消・浪をタップで切り替え。点線は推測なので、タップして確定します。${LP.setting('inboxUrl') ? `<button class="link" data-act="sync">受け箱から取り込む</button>` : ''}</p>
 </section>`;
   }
@@ -599,7 +599,7 @@ ${cats.length ? `<section>
 <section>
   <h2>この月の支出<em class="n">${L.length}件</em></h2>
   ${L.length ? `<ul class="exp">${L.map((e) => expRow(e, true)).join('')}</ul>` : '<p class="empty">今日画面の「出費」から入力できます。</p>'}
-  <div class="row"><button class="btn" data-act="rcStart">レシートを撮って入れる</button></div>
+  <div class="row"><button class="btn" data-act="rcStart">レシート・利用明細を読み取る</button></div>
 </section>
 
 <section>
@@ -611,11 +611,11 @@ ${cats.length ? `<section>
 
 <section>
   <h2>カード明細を取り込む</h2>
-  <p class="hint" style="margin:0 0 8px">明細のスクショを読み取った行（日付,店名,金額）を貼り付けます。すでにある支出と同じ日（前後2日）・同じ金額のものは二重に数えず「明細✓」を付けます。</p>
+  <p class="hint" style="margin:0 0 8px">スクショは上の「レシート・利用明細を読み取る」から入れられます。日付,店名,金額 の行があるときは、ここに貼り付けます。</p>
   <input class="fld" id="stCard" placeholder="カード名（例：アメックス）" value="${esc(LP.setting('lastStatementCard') || '')}">
   <div style="height:6px"></div>
   <textarea class="t" id="stRows" rows="4" placeholder="2027-01-05,スターバックス 渋谷,680&#10;2027-01-06,紀伊國屋書店,2420"></textarea>
-  <div class="row"><button class="btn pri" data-act="importStatement">取り込む</button></div>
+  <div class="row"><button class="btn pri" data-act="importStatement">内容を確認する</button></div>
 </section>`;
   }
 
@@ -693,7 +693,11 @@ ${cats.length ? `<section>
         const at = new Date(row.at);
         const date = LP.ymd(at), amount = LP.parseAmount(row.amount);
         // 先にレシートを撮ってあった支払いは、そのレシートに印を付けるだけにする
-        const rc = LP.all('expenses', (e) => e.source.kind === 'receipt' && e.date === date && +e.amount === amount && !hasRef(e, 'applepay'))[0];
+        // 明細のスクショが先のときも同じ。明細に時刻がなければ、日付のずれを前後2日まで見る
+        const min = at.getHours() * 60 + at.getMinutes();
+        const near = (e) => e.source.kind === 'receipt' ? e.date === date
+          : e.source.kind === 'statement' && (e.time ? e.date === date && Math.abs(LP.toMin(e.time) - min) <= 10 : LP.addDays(date, -2) <= e.date && e.date <= LP.addDays(date, 2));
+        const rc = LP.all('expenses', (e) => +e.amount === amount && !hasRef(e, 'applepay') && near(e))[0];
         if (rc) { LP.update('expenses', rc.id, { refs: Object.assign({}, rc.refs, { applepay: row.id }), card: rc.card || row.card || '' }); n++; return; }
         newExpense({
           date, time: LP.toHHMM(at.getHours() * 60 + at.getMinutes()), amount,
@@ -731,20 +735,10 @@ ${cats.length ? `<section>
 
   function importStatement() {
     const card = $('stCard').value.trim() || 'カード';
-    LP.setSetting('lastStatementCard', card);
-    const lines = $('stRows').value.split(/\n/).map((l) => l.trim()).filter(Boolean);
-    const c = { add: 0, match: 0, skip: 0, bad: 0 };
-    lines.forEach((l) => {
-      const parts = l.split(/[,\t]/).map((x) => x.trim());
-      if (parts.length < 3) return c.bad++;
-      const date = parts[0].replace(/[/.]/g, '-').replace(/-(\d)(?!\d)/g, '-0$1');
-      const amount = LP.parseAmount(parts[parts.length - 1]);
-      const payee = parts.slice(1, -1).join(' ');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !amount) return c.bad++;
-      c[matchOrAdd('statement', `${card}:${date}:${amount}:${payee}`, { date, amount, payee, card })]++;
-    });
-    render();
-    toast(`追加${c.add}件・照合${c.match}件${c.skip ? `・取込済み${c.skip}件` : ''}${c.bad ? `・読めない行${c.bad}件` : ''}`);
+    const { rows, bad } = LP.statementRows($('stRows').value);
+    if (!rows.length) return toast('読める行がありません（日付,店名,金額）');
+    LP.statementReview(rows.map((r) => Object.assign(r, { service: card })));
+    if (bad) toast(`読めない行が${bad}件ありました`);
   }
 
   // ---------- 連携ハブ（Apps Script）：Zaim・Googleカレンダー ----------
@@ -928,10 +922,10 @@ ${cats.length ? `<section>
   <p class="hint">設定のしかた：docs/money-setup.md・docs/calendar-setup.md</p>
 </section>
 <section>
-  <h2>レシート・食事の読み取り<em>${LP.setting('claudeKey') ? '設定済み' : '未設定'}</em></h2>
+  <h2>レシート・利用明細・食事の読み取り<em>${LP.setting('claudeKey') ? '設定済み' : '未設定'}</em></h2>
   <label class="fl" for="ckKey">Claude APIキー</label>
   <input class="fld" id="ckKey" type="password" data-in="claudeKey" value="${esc(LP.setting('claudeKey') || '')}" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" autocorrect="off">
-  <p class="hint">キーはこのiPhoneの中だけに保存し、バックアップにも入れません。写真は読み取りのときだけClaudeに送り、アプリには残しません。手順：docs/receipt-setup.md・docs/food-setup.md</p>
+  <p class="hint">キーはこのiPhoneの中だけに保存し、バックアップにも入れません。写真やスクショは読み取りのときだけClaudeに送り、アプリには残しません。手順：docs/receipt-setup.md・docs/food-setup.md</p>
 </section>
 <section>
   <h2>Appleカレンダー<em>${LP.setting('icalImportedAt') ? '前回 ' + new Date(LP.setting('icalImportedAt')).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未取り込み'}</em></h2>
@@ -1364,7 +1358,7 @@ ${cats.length ? `<section>
 
   // 別ファイルの画面から使う道具
   LP.ui = {
-    $, esc, toast, render, closeSheet, periodFocus, periodKey, periodDates, calOn, pushBlockToCalendar, edition, editions, principle, goalText,
+    $, esc, toast, sim, render, closeSheet, periodFocus, periodKey, periodDates, calOn, pushBlockToCalendar, edition, editions, principle, goalText,
     view: () => view,
     cur: () => cur,
     openSheet: (html) => { $('sheetIn').innerHTML = html; $('sheetIn').dataset.id = ''; $('sheet').classList.add('open'); },
