@@ -224,4 +224,58 @@ await acheck('予定の重なり警告', async () => {
   assert.equal(LP.museBlockOverlap({ date: '2026-12-27', lane: 'plan', start: '11:00', end: '12:00', title: '次' }), null);
 });
 
+await acheck('カレンダー同期：upsertで更新、deleteで消える、消した予定は復活しない', async () => {
+  const LP = loadMuse(makeLP());
+  const ev = { date: '2026-12-28', lane: 'plan', start: '11:00', end: '12:00', title: '情報セキュリティ会議', calendar: '仕事用', areaId: 'work' };
+  LP.museImportRows([row('muse:cal:1', 'block', 'confirmed', ev)]);
+  assert.equal(LP.all('blocks').length, 1);
+  // 終了時刻と場所の変更が写る（同じID）
+  LP.museImportRows([row('muse:cal:1', 'block', 'confirmed', { ...ev, end: '12:30', location: '会議室③' })]);
+  assert.equal(LP.all('blocks').length, 1);
+  assert.equal(LP.all('blocks')[0].end, '12:30');
+  assert.equal(LP.all('blocks')[0].location, '会議室③');
+  // アプリ側で消したら、同期で復活しない
+  LP.remove('blocks', LP.all('blocks')[0].id);
+  LP.museImportRows([row('muse:cal:1', 'block', 'confirmed', ev)]);
+  assert.equal(LP.all('blocks').length, 0);
+  // deleteで消える／知らないIDのdeleteは落ちない
+  LP.museImportRows([row('muse:cal:2', 'block', 'confirmed', { ...ev, start: '13:00', end: '14:00', title: 'WEEKLY MTG' })]);
+  assert.equal(LP.all('blocks').length, 1);
+  const r = LP.museImportRows([
+    row('muse:cal:2', 'block', 'confirmed', { op: 'delete' }),
+    row('muse:cal:unknown', 'block', 'confirmed', { op: 'delete' }),
+  ]);
+  assert.equal(LP.all('blocks').length, 0);
+  assert.equal(r.results.filter((x) => x.status === 'imported').length, 2);
+});
+
+await acheck('カレンダー同期：既存の取り込み分と重複せず引き継ぐ／confirmedの重複は飛ばす', async () => {
+  const LP = loadMuse(makeLP());
+  LP.add('blocks', { date: '2026-12-28', lane: 'plan', start: '11:00', end: '12:00', title: '情報セキュリティ会議', calendar: '仕事用' },
+    { kind: 'ical', externalId: 'ical:2026-12-28|11:00|情報セキュリティ会議' });
+  LP.add('todos', { date: '2026-12-27', priority: 'A1', text: '資料を送る', minutes: 0, done: false });
+  LP.museImportRows([
+    row('muse:cal:1', 'block', 'confirmed', { date: '2026-12-28', start: '11:00', end: '12:00', title: '情報セキュリティ会議', calendar: '仕事用', location: '会議室③' }),
+    row('muse:t:dup', 'todo', 'confirmed', { date: '2026-12-27', text: '資料を送る' }),
+  ]);
+  assert.equal(LP.all('blocks').length, 1);
+  assert.equal(LP.all('blocks')[0].location, '会議室③');
+  assert.equal(LP.all('todos').length, 1);
+  // 引き継いだ予定はdeleteで消える
+  LP.museImportRows([row('muse:cal:1', 'block', 'confirmed', { op: 'delete' })]);
+  assert.equal(LP.all('blocks').length, 0);
+});
+
+await acheck('終日予定は置き換わる（dayPatchのicalAllDay）', async () => {
+  const LP = loadMuse(makeLP());
+  LP.upsert('days', '2026-12-31', { date: '2026-12-31', focus: { text: '自分の最重点' }, icalAllDay: ['古い終日'] });
+  LP.museImportRows([row('muse:cal:allday:2026-12-31', 'dayPatch', 'confirmed', { date: '2026-12-31', icalAllDay: ['大晦日'] })]);
+  const day = LP.get('days', '2026-12-31');
+  assert.equal(day.icalAllDay.join(','), '大晦日');
+  assert.equal(day.focus.text, '自分の最重点');
+  LP.museImportRows([row('muse:cal:allday:2026-12-31', 'dayPatch', 'confirmed', { date: '2026-12-31', icalAllDay: [] })]);
+  assert.equal(LP.get('days', '2026-12-31').icalAllDay.length, 0);
+});
+
+
 console.log(`\n${passed}件すべて成功`);

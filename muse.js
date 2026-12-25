@@ -90,13 +90,17 @@
     };
   }
   function validateBlock(p) {
+    const op = p.op == null || p.op === '' ? 'upsert' : p.op;
+    if (!['upsert', 'delete'].includes(op)) fail('op は upsert / delete にしてください');
+    if (op === 'delete') return { op, date: p.date ? dateStr(p.date) : null };
     const lane = p.lane == null || p.lane === '' ? 'plan' : p.lane;
     if (!['plan', 'result'].includes(lane)) fail('lane は plan / result にしてください');
     const start = timeStr(p.start, '開始'), end = timeStr(p.end, '終了', true);
     if (toMin(end) <= toMin(start)) fail('終了は開始より後にしてください');
     return {
-      date: dateStr(p.date), lane, start, end, title: str(p.title, 200, '内容', true),
-      areaId: areaId(p.areaId), location: str(p.location, 200, '場所'), isFocus: p.isFocus === true,
+      op, date: dateStr(p.date), lane, start, end, title: str(p.title, 200, '内容', true),
+      areaId: areaId(p.areaId), location: str(p.location, 200, '場所'),
+      calendar: str(p.calendar, 100, 'カレンダー名'), isFocus: p.isFocus === true,
     };
   }
   function validateExpense(p) {
@@ -187,7 +191,11 @@
       COUNSEL_KEYS.forEach((k) => { const v = str(p.counsel[k], 1000, k); if (v) c[k] = v; });
       if (Object.keys(c).length) out.counsel = c;
     }
-    if (!out.focus && !out.review && !out.voiceNote && !out.counsel) fail('下書きの中身が空です');
+    if (p.icalAllDay != null) {
+      if (!Array.isArray(p.icalAllDay) || p.icalAllDay.length > 20) fail('終日予定がおかしいです');
+      out.icalAllDay = [...new Set(p.icalAllDay.map((t) => str(t, 200, '終日予定')).filter(Boolean))];
+    }
+    if (!out.focus && !out.review && !out.voiceNote && !out.counsel && !out.icalAllDay) fail('下書きの中身が空です');
     return out;
   }
   const VALIDATORS = { todo: validateTodo, block: validateBlock, expense: validateExpense, food: validateFood, learning: validateLearning, dayPatch: validateDayPatch };
@@ -263,6 +271,8 @@
       if (changed) { patch.review = rv; applied.push('夜の振り返り'); }
     }
     if (payload.voiceNote && empty(cur.voiceNote)) { patch.voiceNote = payload.voiceNote; applied.push('音声日報のメモ'); }
+    // 終日予定はカレンダー取り込み専用の欄なので、空欄でなくても置き換える（同期の写し）
+    if (payload.icalAllDay) { patch.icalAllDay = payload.icalAllDay; applied.push('終日予定'); }
     if (payload.counsel) {
       const c = Object.assign({}, cur.counsel);
       let changed = false;
@@ -295,6 +305,7 @@
         if (p.review) parts.push('夜の振り返りの下書き');
         if (p.voiceNote) parts.push('音声日報のメモ');
         if (p.counsel) parts.push('セルフカウンセリングの下書き');
+        if (p.icalAllDay) parts.push(`終日 ${p.icalAllDay.join('・') || 'なし'}`);
         return `${md(p.date)} ${parts.join('・')}`;
       }
       default: return '';
@@ -354,7 +365,29 @@
   function applyPayload(kind, p, externalId) {
     const source = { kind: 'muse', externalId };
     if (kind === 'todo') return LP.add('todos', Object.assign({ done: false }, p), source).id;
-    if (kind === 'block') return LP.add('blocks', Object.assign({ planId: null }, p), source).id;
+    if (kind === 'block') {
+      const cur = LP.findBySource('blocks', 'muse', externalId);
+      if (p.op === 'delete') {
+        if (cur && !cur.deleted) LP.remove('blocks', cur.id);
+        return cur ? cur.id : '';
+      }
+      if (cur) {
+        // 同期の更新：終了・場所・カレンダー名・分野だけ写す。アプリで消した予定は復活させない
+        if (!cur.deleted) LP.update('blocks', cur.id, { end: p.end, location: p.location, calendar: p.calendar, areaId: p.areaId });
+        return cur.id;
+      }
+      const { op, ...fields } = p;
+      // ショートカット等の取り込みで同じ予定がすでにある場合は、二重に入れず引き継ぐ
+      const same = LP.all('blocks', (x) => x.date === p.date && x.lane === p.lane && x.start === p.start &&
+        x.end === p.end && LP.museNormText(x.title) === LP.museNormText(p.title))[0];
+      if (same) {
+        if (['ical', 'gcal'].includes(same.source.kind)) {
+          LP.update('blocks', same.id, { location: p.location, calendar: p.calendar, areaId: p.areaId, source });
+        }
+        return same.id;
+      }
+      return LP.add('blocks', Object.assign({ planId: null }, fields), source).id;
+    }
     if (kind === 'expense') {
       const dup = findDuplicate(kind, p, externalId);
       if (dup && dup.how === 'match') {
@@ -403,9 +436,19 @@
         results.push({ id, status: prop.status === 'rejected' ? 'rejected' : 'imported', appRecordId: prop.appRecordId || '' });
         continue;
       }
+      // カレンダー同期（blockのupsert/delete）は、既存の同じIDを更新・削除するのが仕事なので先に処理する
+      if (kind === 'block' && mode === 'confirmed') {
+        fresh++;
+        const appRecordId = applyPayload(kind, payload, id);
+        imported.push(kind);
+        results.push({ id, status: 'imported', appRecordId });
+        continue;
+      }
       const dup = findDuplicate(kind, payload, id);
       if (dup && dup.how === 'sameId') { results.push({ id, status: 'imported', appRecordId: dup.record.id }); continue; }
       if (dup && mode === 'proposal') { results.push({ id, status: 'rejected', appRecordId: dup.record.id }); continue; }
+      // confirmedでも、同じ内容がすでに入っていれば二重に入れない（ショートカット取り込み分など）
+      if (dup && dup.how === 'sameContent') { results.push({ id, status: 'imported', appRecordId: dup.record.id }); continue; }
       fresh++;
       if (mode === 'proposal') {
         LP.add('proposals', {
