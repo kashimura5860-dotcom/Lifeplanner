@@ -21,6 +21,8 @@
     { id: 'hard', name: 'きつい', met: 6.0, note: '重い重量で追い込む' },
   ];
   const GOAL_STEPS = 8000; // 目標の初期値は、この歩数を歩いたときのカロリー（身体活動・運動ガイド2023の成人の目安）
+  // ふだんの生活（運動と歩数を除く）：身体活動レベル「低い」1.40〜1.60の下限。「食事」で選んだ活動量は通勤や運動を含むので、ここでは使わない
+  const LIFE = 1.4;
   const LIMITS = { steps: 200000, min: 1440, km: 300 };
 
   // ---------- 計算 ----------
@@ -74,6 +76,15 @@
   /** 自動の○△×（0=記録なし） */
   LP.exerciseGrade = (date) => (LP.exerciseDay(date) || {}).mark || 0;
 
+  /** 1日の総消費＝基礎代謝＋ふだんの生活＋記録した運動。体の数値（性別・年齢・身長・体重）がそろっていなければ null */
+  LP.totalBurn = (date) => {
+    const b = LP.setting('body') || {}, d = LP.exerciseDay(date);
+    const P = LP.energyPlan({ sex: b.sex, age: LP.setting('birthDate') ? LP.ageOn(date) : b.age, height: b.height, weight: (d && d.kg) || b.weight, activity: LIFE, deficit: 0 });
+    if (!P) return null;
+    const exercise = d && d.burn ? d.burn.total : 0;
+    return { bmr: P.bmr, life: P.burn - P.bmr, exercise, total: P.burn + exercise, noSteps: !d || d.steps == null };
+  };
+
   const put = (date, metric, unit, value, extra) => {
     const id = `${date}:${metric}`, old = LP.get('health', id);
     if (value == null && !Object.values(extra || {}).some((v) => typeof v === 'number')) { if (old) LP.remove('health', id); return; }
@@ -85,16 +96,24 @@
 
   const result = (date) => {
     const d = LP.exerciseDay(date);
-    if (!d) return `<p class="empty">歩数・ランニング・筋トレのどれかを入れると、消費カロリーと○△×が自動で出ます。</p>`;
+    if (!d) return `<p class="empty">歩数・ランニング・筋トレのどれかを入れると、運動の消費カロリーと○△×が自動で出ます。</p>`;
     if (!d.burn) return `<p class="hint warn">消費カロリーの計算には体重が必要です。<button class="link" data-act="fdTarget">体重を入れる</button></p>`;
     const B = d.burn, G = d.goal, kmh = d.runMin && d.runKm ? d.runKm / (d.runMin / 60) : 0;
     const next = d.mark === 1 ? '○を達成' : d.mark === 2 ? `○まであと${kc(G.ok - B.total)}` : `△まであと${kc(G.mid - B.total)}`;
     const pace = kmh ? Math.round((d.runMin / d.runKm) * 60) : 0;
     return `
-    <div class="kcal"><b class="n">約${kc(B.total)}</b> kcal<span class="n">${next}</span></div>
+    <div class="kcal">運動 <b class="n">約${kc(B.total)}</b> kcal<span class="n">${next}</span></div>
     <div class="bar g"><i style="width:${Math.min(100, (B.total / G.ok) * 100)}%"></i></div>
     <p class="hint n">歩く ${kc(B.walk)}・ランニング ${kc(B.run)}・筋トレ ${kc(B.strength)} kcal${pace && kmh <= 25 ? `・1kmあたり ${Math.floor(pace / 60)}分${String(pace % 60).padStart(2, '0')}秒` : ''}</p>
     ${kmh > 25 ? '<p class="hint warn">ランニングが速すぎます。時間と距離を確かめてください。</p>' : ''}`;
+  };
+
+  const totalView = (date) => {
+    const T = LP.totalBurn(date);
+    return `<p class="subh">1日の総消費（基礎代謝＋生活＋運動）</p>${T ? `
+    <div class="kcal"><b class="n">約${kc(T.total)}</b> kcal</div>
+    <p class="hint n">基礎代謝 ${kc(T.bmr)}・ふだんの生活 ${kc(T.life)}・運動 ${kc(T.exercise)} kcal${T.noSteps ? '。歩数を入れると、歩いた分が足されます' : ''}</p>` : `
+    <p class="hint">計算には性別・年齢・身長・体重が必要です。<button class="link" data-act="fdTarget">体の数値を入れる</button></p>`}`;
   };
 
   const levels = (date) => {
@@ -109,6 +128,7 @@
   <h2>運動</h2>
   <div class="grow"><span>今日の達成${manual ? `（手で直した評価）<button class="link" data-act="exAuto">自動に戻す</button>` : '（自動）'}</span><div id="exGrade">${gradeBtns()}</div></div>
   <div id="exOut" aria-live="polite">${result(date)}</div>
+  <div id="exTotal" aria-live="polite">${totalView(date)}</div>
   <p class="subh">歩数</p>
   <div class="exr">${field('steps', '歩数', s && s.value, '歩', 'numeric', '例 8000')}</div>
   <p class="subh">ランニング</p>
@@ -124,7 +144,7 @@
     const el = document.querySelector(`[data-ex=${k}]`), v = el.value === '' ? null : +el.value;
     return v != null && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
   };
-  const redraw = (date) => { $('exOut').innerHTML = result(date); $('exGrade').innerHTML = U().gradeBtns('exercise', '運動'); };
+  const redraw = (date) => { $('exOut').innerHTML = result(date); $('exTotal').innerHTML = totalView(date); $('exGrade').innerHTML = U().gradeBtns('exercise', '運動'); };
   function save(k) {
     const date = U().cur();
     if (k === 'steps') { const v = read('steps', LIMITS.steps); put(date, 'steps', '歩', v == null ? null : Math.round(v)); }
@@ -138,13 +158,15 @@
   LP.exercisePeriod = (dates) => {
     const L = dates.map(LP.exerciseDay).filter(Boolean);
     if (!L.length) return '';
+    const A = dates.filter(LP.exerciseDay).map(LP.totalBurn).filter(Boolean);
     const sum = (f) => L.reduce((s, d) => s + (f(d) || 0), 0);
     const kcal = sum((d) => d.burn && d.burn.total), S = L.filter((d) => d.steps != null), R = L.filter((d) => d.runMin || d.runKm), T = L.filter((d) => d.stMin);
     const runMin = sum((d) => d.runMin), km = sum((d) => d.runKm);
     const row = (n, v) => `<div class="kv"><span>${n}</span><span class="n">${v}</span></div>`;
     return `<section>
   <h2>運動<em class="n">記録 ${L.length}/${dates.length}日</em></h2>
-  <div class="kcal">合計 <b class="n">約${kc(kcal)}</b> kcal<span class="n">1日平均 ${kc(kcal / L.length)}</span></div>
+  <div class="kcal">運動の合計 <b class="n">約${kc(kcal)}</b> kcal<span class="n">1日平均 ${kc(kcal / L.length)}</span></div>
+  ${A.length ? row('1日の総消費の平均', `約${kc(A.reduce((s, t) => s + t.total, 0) / A.length)} kcal`) : ''}
   ${S.length ? row('歩数の1日平均', `${kc(sum((d) => d.steps) / S.length)}歩（合計 ${kc(sum((d) => d.steps))}歩）`) : ''}
   ${R.length ? row(`ランニング ${R.length}日`, [km ? `${r1(km)}km` : '', runMin ? LP.fmtDur(runMin) : ''].filter(Boolean).join('・')) : ''}
   ${T.length ? row(`筋トレ ${T.length}日`, LP.fmtDur(sum((d) => d.stMin))) : ''}

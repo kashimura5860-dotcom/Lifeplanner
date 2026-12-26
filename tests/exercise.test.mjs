@@ -50,4 +50,12 @@ settings.body = { weight: 60 };
 assert.equal(LP.exerciseGrade('2027-01-05'), 1);
 settings.exerciseTarget = { ok: 500, mid: 100 };
 assert.equal(LP.exerciseGrade('2027-01-05'), 2);
+
+// 1日の総消費＝基礎代謝×1.4＋運動。選んだ活動量には左右されず、体の数値が足りなければ出さない
+LP.energyPlan = ({ height, weight, activity }) => (height && weight ? { bmr: 1500, burn: Math.round(1500 * activity) } : null);
+assert.equal(LP.totalBurn('2027-01-05'), null);
+settings.body = { weight: 60, height: 170, age: 30, sex: 'male', activity: 2 };
+const T = LP.totalBurn('2027-01-05');
+assert.deepEqual([T.bmr, T.life, T.exercise, T.total, T.noSteps], [1500, 600, 180, 2280, false]);
+assert.deepEqual([LP.totalBurn('2027-01-06').total, LP.totalBurn('2027-01-06').noSteps], [2100, true]);
 console.log('OK');
