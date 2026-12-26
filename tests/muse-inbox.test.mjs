@@ -278,4 +278,31 @@ await acheck('終日予定は置き換わる（dayPatchのicalAllDay）', async 
 });
 
 
+await acheck('歩数連携：healthの保存と上書き（運動の欄と同じ形）', async () => {
+  const LP = loadMuse(makeLP());
+  LP.setSetting('body', { weight: 78 });
+  LP.museImportRows([row('muse:health:steps:2026-12-26', 'health', 'confirmed', { date: '2026-12-26', metric: 'steps', value: 1514 })]);
+  assert.equal(LP.get('health', '2026-12-26:steps').value, 1514);
+  assert.equal(LP.get('health', '2026-12-26:steps').kg, 78);
+  // 同じIDで確定値に上書きされる
+  LP.museImportRows([row('muse:health:steps:2026-12-26', 'health', 'confirmed', { date: '2026-12-26', metric: 'steps', value: 8297 })]);
+  assert.equal(LP.get('health', '2026-12-26:steps').value, 8297);
+  // ランニング・筋トレ・体重も同じ管で入る
+  LP.museImportRows([
+    row('muse:health:run:2026-12-26', 'health', 'confirmed', { date: '2026-12-26', metric: 'run', value: 30, km: 5.02 }),
+    row('muse:health:strength:2026-12-26', 'health', 'confirmed', { date: '2026-12-26', metric: 'strength', value: 30, level: 'mid' }),
+    row('muse:health:weight:2026-12-26', 'health', 'confirmed', { date: '2026-12-26', metric: 'weight', value: 78.24 }),
+  ]);
+  assert.equal(LP.get('health', '2026-12-26:run').km, 5.02);
+  assert.equal(LP.get('health', '2026-12-26:strength').level, 'mid');
+  assert.equal(LP.get('health', '2026-12-26:weight').value, 78.2);
+  // 範囲外・未知metricはエラー（落ちない）
+  const bad = LP.museImportRows([
+    row('muse:health:steps:bad', 'health', 'confirmed', { date: '2026-12-26', metric: 'steps', value: 999999 }),
+    row('muse:health:hr:1', 'health', 'confirmed', { date: '2026-12-26', metric: 'heartRate', value: 60 }),
+  ]);
+  assert.equal(bad.errors, 2);
+});
+
+
 console.log(`\n${passed}件すべて成功`);

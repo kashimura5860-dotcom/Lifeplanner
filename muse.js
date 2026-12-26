@@ -6,9 +6,9 @@
   const root = typeof window !== 'undefined' ? window : globalThis;
   const LP = (root.LP = root.LP || {});
 
-  const KINDS = ['todo', 'block', 'expense', 'food', 'learning', 'dayPatch'];
-  const KIND_NAMES = { todo: 'ToDo', block: '予定・結果', expense: '出費', food: '食事', learning: '学び', dayPatch: '今日の下書き' };
-  const STORE_OF = { todo: 'todos', block: 'blocks', expense: 'expenses', food: 'foods', learning: 'learnings', dayPatch: 'days' };
+  const KINDS = ['todo', 'block', 'expense', 'food', 'learning', 'dayPatch', 'health'];
+  const KIND_NAMES = { todo: 'ToDo', block: '予定・結果', expense: '出費', food: '食事', learning: '学び', dayPatch: '今日の下書き', health: '健康の数値' };
+  const STORE_OF = { todo: 'todos', block: 'blocks', expense: 'expenses', food: 'foods', learning: 'learnings', dayPatch: 'days', health: 'health' };
   const AREA_IDS = (LP.AREAS || [
     { id: 'health' }, { id: 'relation' }, { id: 'family' }, { id: 'work' },
     { id: 'growth' }, { id: 'wealth' }, { id: 'hobby' },
@@ -198,7 +198,26 @@
     if (!out.focus && !out.review && !out.voiceNote && !out.counsel && !out.icalAllDay) fail('下書きの中身が空です');
     return out;
   }
-  const VALIDATORS = { todo: validateTodo, block: validateBlock, expense: validateExpense, food: validateFood, learning: validateLearning, dayPatch: validateDayPatch };
+  // 健康の数値。歩数・ランニング・筋トレは運動の欄（exercise.js）と同じ形で持つ
+  const HEALTH_METRICS = {
+    steps: { unit: '歩', min: 0, max: 200000, name: '歩数' },
+    run: { unit: '分', min: 0, max: 1440, name: 'ランニング時間' },
+    strength: { unit: '分', min: 0, max: 1440, name: '筋トレ時間' },
+    weight: { unit: 'kg', min: 30, max: 200, name: '体重' },
+    sleep: { unit: '時間', min: 0, max: 24, name: '睡眠' },
+  };
+  function validateHealth(p) {
+    const m = HEALTH_METRICS[p.metric];
+    if (!m) fail('metric は steps / run / strength / weight / sleep にしてください');
+    const value = num(p.value, m.name, m.min, m.max);
+    const out = { date: dateStr(p.date), metric: p.metric, value: Math.round(value * 10) / 10, unit: m.unit };
+    if (p.metric === 'steps') out.value = Math.round(value);
+    if (p.metric === 'run' && p.km != null) out.km = Math.round(num(p.km, '距離', 0, 300) * 100) / 100;
+    if (p.metric === 'strength') out.level = ['light', 'mid', 'hard'].includes(p.level) ? p.level : 'mid';
+    return out;
+  }
+
+  const VALIDATORS = { todo: validateTodo, block: validateBlock, expense: validateExpense, food: validateFood, learning: validateLearning, dayPatch: validateDayPatch, health: validateHealth };
 
   /** payload だけを検証して、知らない項目を捨てた形で返す。だめなら例外 */
   LP.museValidatePayload = (kind, payload) => {
@@ -299,6 +318,7 @@
       case 'expense': return `${md(p.date)} ${p.payee} ${yen(p.amount)}`;
       case 'food': return `${md(p.date)} ${{ am: '朝', noon: '昼', pm: '夜', snack: '間食' }[p.meal]} ${p.items.map((i) => i.name).join('・')}`;
       case 'learning': return `${md(p.date)} ${p.title}`;
+      case 'health': return `${md(p.date)} ${{ steps: '歩数', run: 'ランニング', strength: '筋トレ', weight: '体重', sleep: '睡眠' }[p.metric]} ${p.value.toLocaleString('ja-JP')}${p.unit}`;
       case 'dayPatch': {
         const parts = [];
         if (p.focus) parts.push(`最重点「${p.focus.text}」`);
@@ -404,6 +424,15 @@
     }
     if (kind === 'food') return LP.add('foods', p, source).id;
     if (kind === 'learning') return LP.add('learnings', p, source).id;
+    if (kind === 'health') {
+      // 運動の欄と同じ持ち方：health に「日付:種類」で1日1件。体重は記録した日の値を残す
+      const id = `${p.date}:${p.metric}`;
+      const old = LP.get('health', id);
+      const kg = (old && old.kg) || (LP.setting && (LP.setting('body') || {}).weight) || null;
+      const { date, metric, ...rest } = p;
+      LP.upsert('health', id, Object.assign({ date, metric, kg }, rest));
+      return id;
+    }
     if (kind === 'dayPatch') {
       const cur = LP.get('days', p.date) || {};
       const { patch } = LP.museDayPatchApply(cur, p);
@@ -437,7 +466,7 @@
         continue;
       }
       // カレンダー同期（blockのupsert/delete）は、既存の同じIDを更新・削除するのが仕事なので先に処理する
-      if (kind === 'block' && mode === 'confirmed') {
+      if ((kind === 'block' || kind === 'health') && mode === 'confirmed') {
         fresh++;
         const appRecordId = applyPayload(kind, payload, id);
         imported.push(kind);
