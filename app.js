@@ -342,12 +342,48 @@ ${todayMoneySection()}
       ${b && b.source.kind === 'gcal' ? `<p class="hint">Googleカレンダーの予定${b.calendar ? `（${esc(b.calendar)}）` : ''}。直すとカレンダーにも反映されます（繰り返しの予定は時刻と削除が反映されません）。</p>` : ''}
       ${b ? '<p class="hint">タイムラインでは、予定を長押しして動かし、下端のつまみを長押しして長さを変えられます（15分刻み）。</p>' : ''}
       <div class="row"><button class="btn pri" data-act="saveBlock">保存</button><button class="btn" data-act="closeSheet">閉じる</button></div>
-      ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>` : ''}
+      ${b && plan ? `<div class="row"><button class="btn" data-act="asPlanned" data-id="${b.id}">結果：予定どおりできた</button></div>
+      <div class="row"><button class="btn" data-act="dupBlock" data-id="${b.id}">複製（別の日・時刻へ）</button></div>` : ''}
       ${b ? `<div class="row"><button class="btn dan" data-act="delBlock" data-id="${b.id}">削除</button></div>` : ''}`;
     $('sheetIn').dataset.id = b ? b.id : '';
     $('sheetIn').dataset.lane = lane;
     $('sheet').classList.add('open');
     if (!b) setTimeout(() => $('bT').focus(), 50);
+  }
+
+  // ---------- 予定の複製 ----------
+  let dup = null; // {base: 写す中身, date: 元の日, from: 表示中の最初の日, days: 選んだ日}
+  const DUP_DAYS = 28;
+  function openDupSheet(base, date, start, end) {
+    const from = LP.weekKey(date > LP.today() ? date : LP.today(), LP.setting('weekStart'));
+    dup = { base, date, from, days: new Set() };
+    $('sheetIn').innerHTML = `
+      <h3>予定を複製</h3>
+      <p style="margin:0;font-weight:600">${esc(base.title)}</p>
+      <div class="two">
+        <div><label class="fl" for="bS-h">開始</label>${LP.timePick('bS', start)}</div>
+        <div><label class="fl" for="bE-h">終了</label>${LP.timePick('bE', end, { allow24: true })}</div>
+      </div>
+      <div id="dupCal"></div>
+      ${calOn() ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="bG" checked> Googleカレンダーにも入れる</label>` : ''}
+      <div class="row"><button class="btn pri" data-act="dupSave" id="dupGo"></button><button class="btn" data-act="closeSheet">閉じる</button></div>`;
+    $('sheetIn').dataset.id = '';
+    renderDupCal();
+    $('sheetIn').scrollTop = 0;
+    $('sheet').classList.add('open');
+  }
+  function renderDupCal() {
+    const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+    const ds = Array.from({ length: DUP_DAYS }, (_, i) => LP.addDays(dup.from, i));
+    $('dupCal').innerHTML = `
+      <div class="dupnav"><button data-act="dupPage" data-n="-1" aria-label="前の4週間">‹</button><span class="n">${md(ds[0])}〜${md(ds[DUP_DAYS - 1])}</span><button data-act="dupPage" data-n="1" aria-label="次の4週間">›</button></div>
+      <div class="dupcal n">
+        ${ds.slice(0, 7).map((d) => `<span>${LP.WD[LP.parseYmd(d).getDay()]}</span>`).join('')}
+        ${ds.map((d, i) => { const on = dup.days.has(d); return `<button class="${on ? 'on' : ''}${d === dup.date ? ' src' : ''}" data-act="dupDay" data-d="${d}" aria-pressed="${on}" aria-label="${md(d)}（${LP.WD[LP.parseYmd(d).getDay()]}）${d === dup.date ? '元の日' : ''}">${i === 0 || d.endsWith('-01') ? md(d) : +d.slice(8)}</button>`; }).join('')}
+      </div>
+      <p class="hint">複製する日をタップで選びます（いくつでも）。枠のある日が元の日です。</p>`;
+    $('dupGo').textContent = dup.days.size ? `${dup.days.size}日に複製` : '日を選んでください';
+    $('dupGo').disabled = !dup.days.size;
   }
 
   function openTodoSheet(id) {
@@ -981,7 +1017,7 @@ ${cats.length ? `<section>
   <p class="hint" style="margin:0 0 8px">先にバックアップを保存してください。2回押すと消えます。</p>
   <div class="row"><button class="btn dan" data-act="wipe">すべてのデータを消す</button></div>
 </section>
-<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.7.2 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:16px">人生経営 v0.7.3 ・ データ形式 ${LP.SCHEMA_VERSION}</p>`;
   }
 
   // ---------- タイムラインの予定をドラッグで動かす・長さを変える ----------
@@ -1150,6 +1186,27 @@ ${cats.length ? `<section>
       const p = LP.get('blocks', el.dataset.id);
       LP.add('blocks', { date: p.date, lane: 'result', title: p.title, start: p.start, end: p.end, areaId: p.areaId, planId: p.id });
       closeSheet(); render(); toast('結果に入れました');
+    },
+    dupBlock: (el) => {
+      // 入力欄で直した内容のまま写す（元の予定は変えない）
+      const b = LP.get('blocks', el.dataset.id);
+      const title = $('bT').value.trim() || b.title;
+      openDupSheet({ title, areaId: $('bA').value || null, isFocus: $('bK').checked, location: b.location || '' }, b.date, LP.timeVal('bS') || b.start, LP.timeVal('bE') || b.end);
+    },
+    dupPage: (el) => { dup.from = LP.addDays(dup.from, +el.dataset.n * DUP_DAYS); renderDupCal(); },
+    dupDay: (el) => { const d = el.dataset.d; if (!dup.days.delete(d)) dup.days.add(d); renderDupCal(); },
+    dupSave: async () => {
+      const st = LP.timeVal('bS');
+      let en = LP.timeVal('bE');
+      if (!st || !en) return toast('時刻を入れてください');
+      if (en === '00:00') en = '24:00';
+      if (LP.toMin(en) <= LP.toMin(st)) return toast('終了は開始より後にしてください');
+      if (!dup.days.size) return;
+      const push = $('bG') && $('bG').checked;
+      const { added, skipped } = LP.duplicatePlan(Object.assign({}, dup.base, { start: st, end: en }), [...dup.days].sort());
+      closeSheet(); render();
+      toast(added.length ? `${added.length}日に複製しました${skipped ? `（${skipped}日は同じ予定があり省略）` : ''}` : '同じ予定がすでに入っています');
+      if (push) for (const b of added) await pushBlockToCalendar(b, 'add');
     },
     delBlock: (el) => { const b = LP.remove('blocks', el.dataset.id); if (calOn() && b.source.kind === 'gcal') pushBlockToCalendar(b, 'delete'); closeSheet(); render(); toast('削除しました'); },
     closeSheet,

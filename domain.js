@@ -218,4 +218,18 @@
     { id: 'other', name: 'その他' },
     { id: 'debt', name: '借入（マイナス）', minus: true },
   ];
+
+  // ---------- 予定の複製 ----------
+  /** 予定を選んだ日に写す。写しは手入力の予定として独立し、元の予定やカレンダーの取り込みとは結びつかない。
+   *  同じ題名・時刻の予定がすでにある日は飛ばす */
+  LP.duplicatePlan = (fields, dates) => {
+    const added = [];
+    let skipped = 0;
+    dates.forEach((date) => {
+      const same = LP.all('blocks', (b) => b.date === date && b.lane === 'plan' && b.title === fields.title && b.start === fields.start && b.end === fields.end);
+      if (same.length) skipped++;
+      else added.push(LP.add('blocks', Object.assign({}, fields, { date, lane: 'plan', planId: null })));
+    });
+    return { added, skipped };
+  };
 })();
